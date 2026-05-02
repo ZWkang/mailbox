@@ -1,0 +1,87 @@
+# 项目 Agent 规范
+
+## 语言与回复
+
+- 默认用中文回复，除非用户明确要求其他语言。
+- 最终答复不要在末尾追加泛泛的后续任务或增强建议。
+
+## 按需加载参考
+
+先判断任务类型，再读取对应文档；不要一开始加载所有参考。
+
+- 项目结构、路由树、生成文件边界：`docs/architecture/project-map.md`
+- feature-first 模块边界：`docs/architecture/feature-first-module-design.md`
+- type-first 契约设计：`docs/architecture/type-first-contracts.md`
+- UI 色彩与 Radix UI Colors 规则：`docs/architecture/ui-color-system.md`
+- UI 打磨、动效、圆角、阴影、排版、hover/press 微交互：`.agents/skills/make-interfaces-feel-better/SKILL.md`
+- 计划文档工作流：`docs/plan/README.md`，入口索引是 `docs/plan/INDEX.md`
+- React/渲染层性能规则：`.agents/skills/vercel-react-best-practices/SKILL.md`
+
+## 项目硬约束
+
+- 这个项目的产品方向是桌面邮箱客户端；后续功能、命名、信息架构和 UI 密度都应围绕邮件阅读、收件箱管理、搜索、撰写、账户/同步等邮箱工作流判断。
+- 邮件协议默认且仅按 IMAP + SMTP 设计：IMAP 负责收信、文件夹/标签、同步和邮件读取；SMTP 负责发信。不要在没有用户明确要求时引入 Exchange/EWS、Gmail API、Graph API 或自定义后端邮件协议假设。
+- 这是 Electron Forge + Vite + React 项目，包管理器以 Bun 为准；不要切换到 npm、pnpm 或 yarn。
+- 不要手改生成或缓存目录：`.vite/`、`out/`、`dist/`、`.tanstack/`、`node_modules/`、`coverage/`、`playwright-report/`。
+- `src/routeTree.gen.ts` 是 TanStack Router 生成文件，不要手改。
+- shadcn 组件入口是 `src/components/ui/` 和 `components.json`；同步现有 UI 组件用 `bun run bump-ui`。
+
+## 模块组织
+
+- 非平凡页面和产品能力默认按 feature-first 组织；改动前读 `docs/architecture/feature-first-module-design.md`。
+- 新 feature、IPC 能力和跨边界数据流默认 contract/type-first；实现前先定义 schema、domain type、状态机和错误形态，细则见 `docs/architecture/type-first-contracts.md`。
+- `src/routes/*` 只做 URL、loader 前置条件和挂载 feature 页面，不承载大型 UI 树、IPC 编排或状态机。
+- `src/features/<feature>` 拥有该能力的 UI、状态、请求编排、局部工具和测试。
+- feature 之间不直接互相 import；需要共享时，下沉到 `components/shared`、`utils`、`types` 或明确的 shared action。
+- `components/ui` 只接受 props 和事件，不调用 IPC、router 或 feature 状态。
+
+## 开发命令
+
+- `bun install`: 按 lockfile 安装依赖。
+- `bun run start`: 启动 Electron Forge 开发环境。
+- `bun run check`: 运行 Ultracite/Biome 检查。
+- `bun run fix`: 运行 Ultracite/Biome 自动修复。
+- `bun run test`: 运行 Vitest 单测的一次性检查。
+- `bun run test:e2e`: 运行 Playwright E2E。
+- `bun run test:all`: 串行运行单测和 E2E。
+- `bun run package` / `bun run make`: 打包或生成平台安装产物。
+- `bun run publish`: 只有用户明确要求发布时才运行。
+
+## 代码与 UI
+
+- TypeScript 使用严格模式，保持路径别名 `@/* -> src/*`。
+- 遵循 Ultracite/Biome；不要绕过 `bun run check` 暴露的问题。
+- React 组件用函数组件，组件定义保持在顶层，不在组件内部临时定义子组件。
+- 写、review 或重构 React/渲染层代码时，先使用 `.agents/skills/vercel-react-best-practices/SKILL.md`。
+- 写、review 或重构 UI 视觉细节、动效、hover/press 状态、阴影、边框、排版和微交互时，先使用 `.agents/skills/make-interfaces-feel-better/SKILL.md`；React 性能规则仍使用 `.agents/skills/vercel-react-best-practices/SKILL.md`。
+- 避免 barrel 文件和宽泛 re-export；优先直接导入真实模块。
+- UI 图标优先使用 `lucide-react` 或项目已有图标库。
+- 页面配色默认参考 Radix UI Colors；具体 12-step 映射和 token 规则见 `docs/architecture/ui-color-system.md`。
+- IPC 能力需要保持 schema、handler、action 的边界清晰；不要把主进程副作用塞进 React 组件。
+
+## Debug-First
+
+- 不要为了“能跑”新增静默 fallback、mock 成功路径、隐藏降级、吞错逻辑或任意 max-turns/max-retry 之类的新边界。
+- 失败应显式暴露为错误、日志或失败测试，方便从根因修复。
+- 如果出于安全、隐私或用户明确要求必须加边界或 fallback，必须写清楚、可定位、可关闭，不能静默。
+- 不要从字段名或模板默认值推断业务语义；先查真实调用链、schema、路由和日志。
+
+## 计划文档
+
+- 非平凡实现、排查或架构调整开始前，先读 `docs/plan/INDEX.md`，再创建或更新 `docs/plan/` 下的计划。
+- 新计划命名为 `YYYY-MM-DD-<short-slug>.md`，日期使用当前环境日期。
+- 计划至少包含 Context、Scope、Checklist、Verification、Status，并随着工作推进更新。
+- 顶层 dated plan 超过 8 个，或一次工作触及 3 个以上 plan 文件时，合并当前事实并归档过期碎片。
+- 极小 Q&A、单命令检查、纯格式修正，或用户明确说不要计划时，可以跳过计划文件。
+
+## 验证规则
+
+- 文档/规范类改动至少用 `rg` 做内容级验证，并检查冲突标记与行尾空白。
+- React、路由或渲染层改动通常运行 `bun run check` 和相关 Vitest。
+- IPC、主进程、preload 或打包边界改动通常补跑 `bun run test`；涉及 Electron 启动或窗口行为时再运行 `bun run test:e2e` 或 `bun run make`。
+- 视觉或交互改动要尽量用真实页面/截图确认，不只看代码。
+- 不要为了通过验证改弱测试或隐藏错误；验证失败时直接报告失败命令和关键错误。
+
+## Git 与 PR
+
+当前历史主要来自上游模板，不能把模板提交记录当成本项目约定。提交信息用短祈使句并带可选 scope，例如 `docs: add planning workflow` 或 `fix(ipc): surface shell errors`。
