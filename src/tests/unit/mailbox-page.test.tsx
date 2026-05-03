@@ -1,61 +1,153 @@
-import { render, screen } from "@testing-library/react";
+import { RouterContextProvider } from "@tanstack/react-router";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import i18n from "i18next";
+import { vi } from "vitest";
+import {
+  getMailMessage,
+  listMailAccounts,
+  listMailFolders,
+  sendMailMessage,
+  syncMailFolder,
+} from "@/actions/mail";
 import { MailboxPage } from "@/features/mailbox/ui/mailbox-page";
 import "@/localization/i18n";
+import { router } from "@/utils/routes";
+
+vi.mock("@/actions/mail", () => ({
+  getMailMessage: vi.fn(),
+  listMailAccounts: vi.fn(),
+  listMailFolders: vi.fn(),
+  sendMailMessage: vi.fn(),
+  syncMailFolder: vi.fn(),
+}));
+
+const account = {
+  displayName: "Work",
+  emailAddress: "work@example.com",
+  hasImapPassword: true,
+  hasSmtpPassword: true,
+  id: "account-1",
+  imap: {
+    host: "imap.example.com",
+    port: 993,
+    secure: true,
+    username: "work@example.com",
+  },
+  smtp: {
+    host: "smtp.example.com",
+    port: 465,
+    secure: true,
+    username: "work@example.com",
+  },
+};
+
+const folder = {
+  accountId: account.id,
+  name: "INBOX",
+  path: "INBOX",
+  specialUse: "\\Inbox",
+  totalCount: 1,
+  unreadCount: 1,
+};
+
+const message = {
+  accountId: account.id,
+  attachments: [],
+  date: "2026-05-03T10:00:00.000Z",
+  flags: [],
+  folderPath: "INBOX",
+  from: [{ address: "alice@example.com", name: "Alice" }],
+  hasAttachments: false,
+  id: "mail:message-1",
+  preview: "Project body preview",
+  starred: false,
+  subject: "Project update",
+  to: [{ address: "work@example.com", name: "Work" }],
+  uid: 7,
+  uidValidity: "42",
+  unread: true,
+};
 
 beforeEach(async () => {
   localStorage.clear();
+  vi.mocked(listMailAccounts).mockResolvedValue([account]);
+  vi.mocked(listMailFolders).mockResolvedValue([folder]);
+  vi.mocked(syncMailFolder).mockResolvedValue([message]);
+  vi.mocked(getMailMessage).mockResolvedValue({
+    ...message,
+    bodyText: "Detailed IMAP body.",
+  });
+  vi.mocked(sendMailMessage).mockResolvedValue({
+    accepted: ["bob@example.com"],
+    append: {
+      folderPath: "Sent",
+      status: "appended",
+      uid: 9,
+      uidValidity: "43",
+    },
+    messageId: "<sent@example.com>",
+    rejected: [],
+    response: "250 ok",
+  });
   await i18n.changeLanguage("zh-CN");
+  await router.navigate({ replace: true, to: "/" });
 });
 
-test("renders the mailbox workspace with unified views and accounts", () => {
-  render(<MailboxPage />);
+function renderMailboxPage() {
+  return render(
+    <RouterContextProvider router={router}>
+      <MailboxPage />
+    </RouterContextProvider>
+  );
+}
+
+test("shows an explicit account setup empty state when no accounts exist", async () => {
+  vi.mocked(listMailAccounts).mockResolvedValue([]);
+
+  renderMailboxPage();
 
   expect(
-    screen.getByRole("heading", { level: 1, name: "邮箱" })
+    await screen.findByRole("heading", { name: "还没有邮箱账号" })
   ).toBeInTheDocument();
-  expect(screen.getByText("统一入口")).toBeInTheDocument();
-  expect(screen.getByText("邮箱账号")).toBeInTheDocument();
-  expect(screen.getAllByText("zhou@example.com").length).toBeGreaterThan(0);
-  expect(screen.getAllByText("team@mailbox.dev").length).toBeGreaterThan(0);
-  expect(screen.getAllByText("收件箱").length).toBeGreaterThan(1);
-  expect(screen.getAllByText("基础布局评审笔记").length).toBeGreaterThan(1);
+  expect(screen.getByRole("link", { name: "配置邮箱账号" })).toHaveAttribute(
+    "href",
+    "/settings"
+  );
 });
 
-test("opens a selected message in the reader", async () => {
-  const user = userEvent.setup();
-  render(<MailboxPage />);
+test("loads folders, syncs messages, and renders the selected message body", async () => {
+  renderMailboxPage();
 
-  await user.click(screen.getByText("周末安排确认"));
-
-  expect(
-    screen.getByText(
-      "周末行程已经确认。我把需要回复的事项先标星，方便晚些时候统一处理。"
-    )
-  ).toBeInTheDocument();
+  expect(await screen.findByText("Work")).toBeInTheDocument();
+  expect(await screen.findByText("Project update")).toBeInTheDocument();
+  expect(await screen.findByText("Detailed IMAP body.")).toBeInTheDocument();
+  expect(listMailFolders).toHaveBeenCalledWith({ accountId: account.id });
+  expect(syncMailFolder).toHaveBeenCalledWith({
+    accountId: account.id,
+    folderPath: "INBOX",
+    limit: 50,
+  });
+  expect(getMailMessage).toHaveBeenCalledWith("mail:message-1");
 });
 
-test("switches the reader area to compose mode", async () => {
+test("sends a compose draft through the mail action", async () => {
   const user = userEvent.setup();
-  render(<MailboxPage />);
+  renderMailboxPage();
 
-  await user.click(screen.getByRole("button", { name: "撰写" }));
+  await user.click(await screen.findByRole("button", { name: "撰写" }));
+  await user.type(screen.getByLabelText("收件人"), "bob@example.com");
+  await user.type(screen.getByLabelText("主题"), "Hello");
+  await user.type(screen.getByLabelText("正文"), "Body");
+  await user.click(screen.getByRole("button", { name: "发送" }));
 
-  expect(screen.getByText("本地草稿")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "发送未启用" })).toBeDisabled();
-  expect(screen.getByRole("textbox", { name: "正文" })).toBeInTheDocument();
-});
-
-test("switches mailbox copy to English from the language toggle", async () => {
-  const user = userEvent.setup();
-  render(<MailboxPage />);
-
-  await user.click(screen.getByRole("radio", { name: "EN" }));
-
-  expect(
-    screen.getByRole("heading", { level: 1, name: "Mailbox" })
-  ).toBeInTheDocument();
-  expect(screen.getByText("Unified views")).toBeInTheDocument();
-  expect(screen.getAllByText("Inbox").length).toBeGreaterThan(1);
+  await waitFor(() => {
+    expect(sendMailMessage).toHaveBeenCalledWith({
+      accountId: account.id,
+      body: "Body",
+      subject: "Hello",
+      to: "bob@example.com",
+    });
+  });
+  expect(await screen.findByText("邮件已发送。")).toBeInTheDocument();
 });

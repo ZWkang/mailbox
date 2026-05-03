@@ -40,5 +40,5 @@ test("renders the first page", async () => {
 
   const title = await page.waitForSelector("h1");
   const text = await title.textContent();
-  expect(text).toBe("邮箱");
+  expect(text).toBe("还没有邮箱账号");
 });
