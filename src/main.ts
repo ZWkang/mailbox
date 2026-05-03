@@ -17,6 +17,10 @@ import {
   getMailAccountsPath,
   MailAccountStore,
 } from "./main/host/mail-account-store";
+import {
+  getMailDatabasePath,
+  openMailDatabase,
+} from "./main/host/mail-database";
 import { MailProtocolService } from "./main/host/mail-protocol";
 import { ElectronSafeStorageSecretCodec } from "./main/host/mail-secret-codec";
 import { createApplicationMenu } from "./main/host/menu";
@@ -168,10 +172,14 @@ if (gotTheLock) {
       const settingsStore = new HostSettingsStore(
         getHostSettingsPath(userDataPath)
       );
-      const mailAccountStore = new MailAccountStore(
-        getMailAccountsPath(userDataPath),
-        new ElectronSafeStorageSecretCodec()
-      );
+      const mailDatabasePath = getMailDatabasePath(userDataPath);
+      const mailDatabase = openMailDatabase(mailDatabasePath);
+      const mailAccountStore = new MailAccountStore({
+        codec: new ElectronSafeStorageSecretCodec(),
+        connection: mailDatabase,
+        databasePath: mailDatabasePath,
+        legacyAccountsPath: getMailAccountsPath(userDataPath),
+      });
       const mailProtocolService = new MailProtocolService({
         accountStore: mailAccountStore,
         settingsStore,

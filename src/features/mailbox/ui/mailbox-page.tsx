@@ -14,12 +14,13 @@ import {
   Star,
 } from "lucide-react";
 import type { FormEvent, ReactNode } from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   getMailMessage,
   listMailAccounts,
   listMailFolders,
+  searchMailMessages,
   sendMailMessage,
   syncMailFolder,
 } from "@/actions/mail";
@@ -135,6 +136,9 @@ export function MailboxPage() {
   const [messageState, setMessageState] = useState<
     LoadState<MailMessageDetail | undefined>
   >({ status: "idle" });
+  const [searchState, setSearchState] = useState<
+    LoadState<MailMessageSummary[]>
+  >({ status: "idle" });
   const [selectedAccountId, setSelectedAccountId] = useState<string>();
   const [selectedFolderPath, setSelectedFolderPath] = useState<string>();
   const [readerMode, setReaderMode] = useState<ReaderMode>({ type: "message" });
@@ -152,25 +156,12 @@ export function MailboxPage() {
     (folder) => folder.path === selectedFolderPath
   );
   const messages = messagesState.status === "success" ? messagesState.data : [];
-  const visibleMessages = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
-
-    if (!query) {
-      return messages;
-    }
-
-    return messages.filter((message) =>
-      [
-        formatAddressList(message.from),
-        formatAddressList(message.to),
-        message.preview,
-        message.subject,
-      ]
-        .join(" ")
-        .toLowerCase()
-        .includes(query)
-    );
-  }, [messages, searchQuery]);
+  const isSearching = searchQuery.trim().length > 0;
+  const visibleMessages =
+    isSearching && searchState.status === "success"
+      ? searchState.data
+      : messages;
+  const visibleMessagesState = isSearching ? searchState : messagesState;
 
   useEffect(() => {
     let active = true;
@@ -317,6 +308,39 @@ export function MailboxPage() {
     };
   }, [readerMode]);
 
+  useEffect(() => {
+    const query = searchQuery.trim();
+    if (!query) {
+      setSearchState({ status: "idle" });
+      return;
+    }
+
+    let active = true;
+
+    setSearchState({ status: "loading" });
+    searchMailMessages({
+      limit: SYNC_LIMIT,
+      query,
+    })
+      .then((items) => {
+        if (active) {
+          setSearchState({ data: items, status: "success" });
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setSearchState({
+            error: getErrorMessage(error),
+            status: "error",
+          });
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [searchQuery]);
+
   async function sendDraft() {
     if (!selectedAccountId) {
       return;
@@ -374,8 +398,9 @@ export function MailboxPage() {
       />
       <MessageListPanel
         folder={selectedFolder}
+        isSearching={isSearching}
         messages={visibleMessages}
-        messagesState={messagesState}
+        messagesState={visibleMessagesState}
         onOpenMessage={(messageId) =>
           setReaderMode({ messageId, type: "message" })
         }
@@ -635,6 +660,7 @@ function FolderButton({
 
 function MessageListPanel({
   folder,
+  isSearching,
   messages,
   messagesState,
   onOpenMessage,
@@ -644,6 +670,7 @@ function MessageListPanel({
   setSearchQuery,
 }: {
   folder?: MailFolder;
+  isSearching: boolean;
   messages: MailMessageSummary[];
   messagesState: LoadState<MailMessageSummary[]>;
   onOpenMessage: (messageId: string) => void;
@@ -653,24 +680,35 @@ function MessageListPanel({
   setSearchQuery: (value: string) => void;
 }) {
   const { t } = useTranslation();
+  let title = t("mailbox.mailList");
+  if (folder) {
+    title = getFolderLabel(folder, t);
+  }
+  if (isSearching) {
+    title = t("mailbox.searchResults");
+  }
+  const countKey = isSearching
+    ? "mailbox.localSearchCount"
+    : "mailbox.messageCount";
+  const emptyKey = isSearching ? "mailbox.emptySearch" : "mailbox.emptyFolder";
+  const syncDisabled =
+    messagesState.status === "loading" || !folder || isSearching;
 
   return (
     <section className="flex min-h-0 flex-col border-r bg-card">
       <div className="border-b px-4 py-3">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <h2 className="truncate font-semibold text-sm">
-              {folder ? getFolderLabel(folder, t) : t("mailbox.mailList")}
-            </h2>
+            <h2 className="truncate font-semibold text-sm">{title}</h2>
             <p className="text-muted-foreground text-xs">
               {messagesState.status === "success"
-                ? t("mailbox.messageCount", { count: messages.length })
+                ? t(countKey, { count: messages.length })
                 : t("mailbox.syncWaiting")}
             </p>
           </div>
           <Button
             aria-label={t("mailbox.actions.sync")}
-            disabled={messagesState.status === "loading" || !folder}
+            disabled={syncDisabled}
             onClick={onRefresh}
             size="icon"
             title={t("mailbox.actions.sync")}
@@ -703,7 +741,7 @@ function MessageListPanel({
           <PanelStatus destructive label={messagesState.error} />
         )}
         {messagesState.status === "success" && messages.length === 0 && (
-          <PanelStatus label={t("mailbox.emptyFolder")} />
+          <PanelStatus label={t(emptyKey)} />
         )}
         {messagesState.status === "success" &&
           messages.map((message) => (
@@ -747,6 +785,13 @@ function MessageRow({
   message: MailMessageSummary;
   onOpen: () => void;
 }) {
+  const contextLabel = [
+    message.accountDisplayName,
+    message.folderName ?? message.folderPath,
+  ]
+    .filter(Boolean)
+    .join(" / ");
+
   return (
     <button
       className={cn(
@@ -779,6 +824,11 @@ function MessageRow({
       <p className="mt-1 line-clamp-2 text-muted-foreground text-xs">
         {message.preview}
       </p>
+      {contextLabel && (
+        <p className="mt-2 truncate text-[0.68rem] text-muted-foreground">
+          {contextLabel}
+        </p>
+      )}
       {message.hasAttachments && (
         <div className="mt-2 flex items-center gap-1 text-[0.68rem] text-muted-foreground">
           <Paperclip className="size-3" />

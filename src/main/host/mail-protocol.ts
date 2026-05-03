@@ -371,7 +371,10 @@ export class MailProtocolService {
         },
       });
 
-      return folders.map((folder) => toMailFolder(accountId, folder));
+      const result = folders.map((folder) => toMailFolder(accountId, folder));
+      this.accountStore.upsertFolders(accountId, result);
+
+      return result;
     });
   }
 
@@ -409,6 +412,13 @@ export class MailProtocolService {
           )
         );
 
+        this.accountStore.cacheSyncedMessages({
+          accountId,
+          folderPath,
+          messages: details,
+          uidValidity,
+        });
+
         return details
           .map(toSummary)
           .toSorted((left, right) =>
@@ -421,6 +431,11 @@ export class MailProtocolService {
   }
 
   async getMessage(messageId: string): Promise<MailMessageDetail> {
+    const cached = this.accountStore.getCachedMessage(messageId);
+    if (cached) {
+      return cached;
+    }
+
     const reference = decodeMessageId(messageId);
     const account = await this.accountStore.getAccountWithSecrets(
       reference.accountId
@@ -456,16 +471,28 @@ export class MailProtocolService {
           throw new Error(`Mail message not found: ${messageId}`);
         }
 
-        return parseFetchMessage(
+        const detail = await parseFetchMessage(
           reference.accountId,
           reference.folderPath,
           reference.uidValidity,
           message
         );
+        this.accountStore.cacheSyncedMessages({
+          accountId: reference.accountId,
+          folderPath: reference.folderPath,
+          messages: [detail],
+          uidValidity: reference.uidValidity,
+        });
+
+        return detail;
       } finally {
         lock.release();
       }
     });
+  }
+
+  searchMessages(query: string, limit: number): Promise<MailMessageSummary[]> {
+    return Promise.resolve(this.accountStore.searchMessages(query, limit));
   }
 
   async sendMessage(

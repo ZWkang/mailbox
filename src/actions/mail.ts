@@ -7,6 +7,7 @@ import type {
   MailMessageDetail,
   MailMessageSummary,
   SaveMailAccountInput,
+  SearchMailMessagesInput,
   SendMailMessageInput,
   SendMailMessageOutput,
   SyncMailFolderInput,
@@ -51,6 +52,12 @@ export function syncMailFolder(
 
 export function getMailMessage(messageId: string): Promise<MailMessageDetail> {
   return ipc.client.mail.getMessage({ messageId });
+}
+
+export function searchMailMessages(
+  input: SearchMailMessagesInput
+): Promise<MailMessageSummary[]> {
+  return ipc.client.mail.searchMessages(input);
 }
 
 export function sendMailMessage(

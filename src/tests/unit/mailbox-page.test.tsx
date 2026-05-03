@@ -7,6 +7,7 @@ import {
   getMailMessage,
   listMailAccounts,
   listMailFolders,
+  searchMailMessages,
   sendMailMessage,
   syncMailFolder,
 } from "@/actions/mail";
@@ -18,6 +19,7 @@ vi.mock("@/actions/mail", () => ({
   getMailMessage: vi.fn(),
   listMailAccounts: vi.fn(),
   listMailFolders: vi.fn(),
+  searchMailMessages: vi.fn(),
   sendMailMessage: vi.fn(),
   syncMailFolder: vi.fn(),
 }));
@@ -74,6 +76,13 @@ beforeEach(async () => {
   vi.mocked(listMailAccounts).mockResolvedValue([account]);
   vi.mocked(listMailFolders).mockResolvedValue([folder]);
   vi.mocked(syncMailFolder).mockResolvedValue([message]);
+  vi.mocked(searchMailMessages).mockResolvedValue([
+    {
+      ...message,
+      accountDisplayName: "Work",
+      folderName: "INBOX",
+    },
+  ]);
   vi.mocked(getMailMessage).mockResolvedValue({
     ...message,
     bodyText: "Detailed IMAP body.",
@@ -150,4 +159,19 @@ test("sends a compose draft through the mail action", async () => {
     });
   });
   expect(await screen.findByText("邮件已发送。")).toBeInTheDocument();
+});
+
+test("searches locally synced mail through the global search action", async () => {
+  const user = userEvent.setup();
+  renderMailboxPage();
+
+  await user.type(await screen.findByLabelText("搜索邮件"), "Project");
+
+  await waitFor(() => {
+    expect(searchMailMessages).toHaveBeenCalledWith({
+      limit: 50,
+      query: "Project",
+    });
+  });
+  expect(await screen.findByText("Work / INBOX")).toBeInTheDocument();
 });

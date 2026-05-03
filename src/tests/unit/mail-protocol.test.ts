@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -5,9 +7,14 @@ import type { ImapFlowOptions } from "imapflow";
 import type SMTPTransport from "nodemailer/lib/smtp-transport";
 import { vi } from "vitest";
 import {
+  getMailAccountsPath,
   MailAccountStore,
   type SecretCodec,
 } from "@/main/host/mail-account-store";
+import {
+  getMailDatabasePath,
+  openMailDatabase,
+} from "@/main/host/mail-database";
 import {
   type ImapClientFactory,
   MailProtocolService,
@@ -167,10 +174,13 @@ async function createService({
   smtpTransport?: FakeSmtpTransport;
 } = {}) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "mail-protocol-"));
-  const accountStore = new MailAccountStore(
-    path.join(directory, "mail-accounts.json"),
-    new TestSecretCodec()
-  );
+  const databasePath = getMailDatabasePath(directory);
+  const accountStore = new MailAccountStore({
+    codec: new TestSecretCodec(),
+    connection: openMailDatabase(databasePath),
+    databasePath,
+    legacyAccountsPath: getMailAccountsPath(directory),
+  });
   const saved = await accountStore.save({
     displayName: "Work",
     emailAddress: "work@example.com",
@@ -248,6 +258,26 @@ test("lists folders, syncs summaries, and reads a message body by stable id", as
     unread: false,
   });
   expect(detail.bodyText).toBe("Hello from IMAP.");
+});
+
+test("searches locally cached messages after explicit sync", async () => {
+  const { saved, service } = await createService();
+
+  await service.listFolders(saved.id);
+  await service.syncFolder({
+    accountId: saved.id,
+    folderPath: "INBOX",
+    limit: 10,
+  });
+
+  await expect(service.searchMessages("Hello", 10)).resolves.toMatchObject([
+    {
+      accountDisplayName: "Work",
+      folderName: "INBOX",
+      preview: "Hello from IMAP.",
+      subject: "Hello",
+    },
+  ]);
 });
 
 test("sends through SMTP and reports Sent-folder append failure explicitly", async () => {

@@ -61,7 +61,9 @@ export class WindowManager {
       width: 1160,
     });
 
-    this.windows.set(window.webContents.id, { window });
+    const webContentsId = window.webContents.id;
+
+    this.windows.set(webContentsId, { window });
     ipcContext.setMainWindow(window);
 
     window.once("ready-to-show", () => {
@@ -98,8 +100,8 @@ export class WindowManager {
     }
 
     window.on("closed", () => {
-      this.windows.delete(window.webContents.id);
-      windowLog.info("Window closed", { id: window.webContents.id });
+      this.windows.delete(webContentsId);
+      windowLog.info("Window closed", { id: webContentsId });
     });
 
     this.loadRenderer(window, options.restoreUrl).catch((error: unknown) => {

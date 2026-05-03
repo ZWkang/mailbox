@@ -37,9 +37,16 @@
   - `bun run package` passed.
   - `bun run test:e2e` passed: 1 test.
   - `rg` scan found no conflict markers or trailing whitespace in the checked paths.
+  - `bun run test src/tests/unit/window-manager.test.ts` failed before the close-handler fix with `TypeError: Object has been destroyed`, then passed after capturing `webContents.id` before `closed`.
+  - `bun run check -- --max-diagnostics=100` passed after the close-handler fix.
+  - `bun run test` passed after the close-handler fix: 14 files, 47 tests.
+  - `bun run package` passed after the close-handler fix.
+  - `git diff --check` passed after the close-handler fix.
+  - `rg -n '[[:blank:]]$|^<<<<<<<|^=======$|^>>>>>>>' docs/plan src package.json bun.lock` found no matches after the close-handler fix.
 
 ## Status
 
 - Current status: Implemented and verified.
 - Notes: Host settings are stored under Electron `userData`; missing settings files use explicit defaults, while malformed settings files fail schema/JSON parsing instead of being silently reset.
 - Notes: ORPC still uses MessagePort, but main/preload now own the port handoff. The renderer triggers startup through `window.mailboxHost.startORPCServer()` and receives only the client port from preload.
+- Notes: Fixed a packaged-app close-time crash where the `closed` BrowserWindow event read `window.webContents.id` after Electron had already destroyed `webContents`; the manager now captures the id before registering cleanup.

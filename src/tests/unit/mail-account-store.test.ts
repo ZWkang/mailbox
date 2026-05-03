@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -6,6 +8,10 @@ import {
   MailAccountStore,
   type SecretCodec,
 } from "@/main/host/mail-account-store";
+import {
+  getMailDatabasePath,
+  openMailDatabase,
+} from "@/main/host/mail-database";
 
 class TestSecretCodec implements SecretCodec {
   decrypt(value: string): string {
@@ -21,11 +27,17 @@ class TestSecretCodec implements SecretCodec {
 
 async function createStore(name: string) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), name));
+  const databasePath = getMailDatabasePath(directory);
   const filePath = getMailAccountsPath(directory);
 
   return {
     filePath,
-    store: new MailAccountStore(filePath, new TestSecretCodec()),
+    store: new MailAccountStore({
+      codec: new TestSecretCodec(),
+      connection: openMailDatabase(databasePath),
+      databasePath,
+      legacyAccountsPath: filePath,
+    }),
   };
 }
 
@@ -63,10 +75,10 @@ test("surfaces malformed account storage instead of resetting it", async () => {
 });
 
 test("encrypts secrets and never returns passwords from public account output", async () => {
-  const { filePath, store } = await createStore("mail-account-secret-");
+  const { store } = await createStore("mail-account-secret-");
 
   const saved = await store.save(accountInput);
-  const raw = await fs.readFile(filePath, "utf8");
+  const raw = await store.readState();
 
   expect(saved).toMatchObject({
     displayName: "Work",
@@ -76,9 +88,9 @@ test("encrypts secrets and never returns passwords from public account output", 
   });
   expect(JSON.stringify(saved)).not.toContain("imap-secret");
   expect(JSON.stringify(saved)).not.toContain("smtp-secret");
-  expect(raw).toContain("secret:");
-  expect(raw).not.toContain("imap-secret");
-  expect(raw).not.toContain("smtp-secret");
+  expect(JSON.stringify(raw)).toContain("secret:");
+  expect(JSON.stringify(raw)).not.toContain("imap-secret");
+  expect(JSON.stringify(raw)).not.toContain("smtp-secret");
 
   const resolved = await store.getAccountWithSecrets(saved.id);
   expect(resolved.imap.password).toBe("imap-secret");

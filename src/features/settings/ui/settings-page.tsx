@@ -2,17 +2,27 @@ import { Link } from "@tanstack/react-router";
 import {
   ArrowLeft,
   CheckCircle2,
+  FileJson,
   Inbox,
   Mail,
+  MonitorCog,
   Plug,
   Send,
   Settings as SettingsIcon,
+  SlidersHorizontal,
   Trash2,
   UserRound,
 } from "lucide-react";
 import type { FormEvent, ReactNode } from "react";
 import { useCallback, useEffect, useState } from "react";
+import {
+  type Control,
+  type UseFormReturn,
+  useForm,
+  useWatch,
+} from "react-hook-form";
 import { useTranslation } from "react-i18next";
+import { z } from "zod";
 import {
   deleteMailAccount,
   listMailAccounts,
@@ -20,7 +30,22 @@ import {
   testMailAccountConnection,
 } from "@/actions/mail";
 import { Button } from "@/components/ui/button";
-import type { MailAccount, SaveMailAccountInput } from "@/ipc/mail/schemas";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "@/components/ui/form";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  type MailAccount,
+  type SaveMailAccountInput,
+  saveMailAccountInputSchema,
+} from "@/ipc/mail/schemas";
 import { cn } from "@/utils/tailwind";
 
 interface AccountFormDraft {
@@ -52,6 +77,20 @@ type FeedbackState =
   | { error: string; status: "error" };
 
 type SettingsSection = "general" | "mailAccounts";
+type AccountFormMode = "form" | "json";
+type ConnectionName = "imap" | "smtp";
+type AccountTextFieldName =
+  | "displayName"
+  | "emailAddress"
+  | "imap.host"
+  | "imap.password"
+  | "imap.port"
+  | "imap.username"
+  | "smtp.host"
+  | "smtp.password"
+  | "smtp.port"
+  | "smtp.username";
+type AccountSecureFieldName = "imap.secure" | "smtp.secure";
 
 const EMPTY_DRAFT: AccountFormDraft = {
   displayName: "",
@@ -71,6 +110,22 @@ const EMPTY_DRAFT: AccountFormDraft = {
     username: "",
   },
 };
+
+const jsonDraftConnectionSchema = z.object({
+  host: z.string(),
+  password: z.string().optional(),
+  port: z.union([z.number().int(), z.string()]),
+  secure: z.boolean(),
+  username: z.string(),
+});
+
+const jsonDraftSchema = z.object({
+  displayName: z.string(),
+  emailAddress: z.string(),
+  id: z.string().optional(),
+  imap: jsonDraftConnectionSchema,
+  smtp: jsonDraftConnectionSchema,
+});
 
 function cloneEmptyDraft(): AccountFormDraft {
   return {
@@ -128,57 +183,137 @@ function toSaveInput(draft: AccountFormDraft): SaveMailAccountInput {
   };
 }
 
+function toJsonText(draft: AccountFormDraft): string {
+  return JSON.stringify(toSaveInput(draft), null, 2);
+}
+
+function parseJsonInput(value: string): SaveMailAccountInput {
+  return saveMailAccountInputSchema.parse(JSON.parse(value));
+}
+
+function parseJsonDraft(value: string): AccountFormDraft {
+  const parsed = jsonDraftSchema.parse(JSON.parse(value));
+
+  return {
+    displayName: parsed.displayName,
+    emailAddress: parsed.emailAddress,
+    id: parsed.id,
+    imap: {
+      host: parsed.imap.host,
+      password: parsed.imap.password ?? "",
+      port: String(parsed.imap.port),
+      secure: parsed.imap.secure,
+      username: parsed.imap.username,
+    },
+    smtp: {
+      host: parsed.smtp.host,
+      password: parsed.smtp.password ?? "",
+      port: String(parsed.smtp.port),
+      secure: parsed.smtp.secure,
+      username: parsed.smtp.username,
+    },
+  };
+}
+
 export function SettingsPage() {
   const { t } = useTranslation();
+  const accountForm = useForm<AccountFormDraft>({
+    defaultValues: cloneEmptyDraft(),
+  });
+  const draft = useWatch({
+    control: accountForm.control,
+  }) as AccountFormDraft;
   const [selectedSection, setSelectedSection] =
-    useState<SettingsSection>("mailAccounts");
+    useState<SettingsSection>("general");
   const [accountState, setAccountState] = useState<AccountState>({
     status: "idle",
   });
-  const [draft, setDraft] = useState<AccountFormDraft>(() => cloneEmptyDraft());
   const [feedback, setFeedback] = useState<FeedbackState>({ status: "idle" });
+  const [formMode, setFormMode] = useState<AccountFormMode>("form");
+  const [jsonText, setJsonText] = useState(() => toJsonText(cloneEmptyDraft()));
 
-  const loadAccounts = useCallback(async () => {
-    setAccountState({ status: "loading" });
-    try {
-      const accounts = await listMailAccounts();
-      setAccountState({ data: accounts, status: "success" });
-      setDraft((current) => {
-        if (
-          current.id &&
-          accounts.some((account) => account.id === current.id)
+  const loadAccounts = useCallback(
+    async (selectedAccount?: MailAccount) => {
+      setAccountState({ status: "loading" });
+      try {
+        const accounts = await listMailAccounts();
+        setAccountState({ data: accounts, status: "success" });
+        const currentDraft = accountForm.getValues();
+        let nextDraft = cloneEmptyDraft();
+
+        if (selectedAccount) {
+          nextDraft = toDraft(selectedAccount);
+        } else if (
+          currentDraft.id &&
+          accounts.some((account) => account.id === currentDraft.id)
         ) {
-          return current;
+          nextDraft = currentDraft;
+        } else if (accounts[0]) {
+          nextDraft = toDraft(accounts[0]);
         }
 
-        return accounts[0] ? toDraft(accounts[0]) : cloneEmptyDraft();
-      });
-    } catch (error) {
-      setAccountState({
-        error: getErrorMessage(error),
-        status: "error",
-      });
-    }
-  }, []);
+        accountForm.reset(nextDraft);
+      } catch (error) {
+        setAccountState({
+          error: getErrorMessage(error),
+          status: "error",
+        });
+      }
+    },
+    [accountForm]
+  );
 
   useEffect(() => {
     loadAccounts();
   }, [loadAccounts]);
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  useEffect(() => {
+    if (formMode === "form") {
+      setJsonText(toJsonText(draft));
+    }
+  }, [draft, formMode]);
+
+  function getCurrentInput(formDraft?: AccountFormDraft): SaveMailAccountInput {
+    return formMode === "json"
+      ? parseJsonInput(jsonText)
+      : toSaveInput(formDraft ?? accountForm.getValues());
+  }
+
+  function changeFormMode(nextMode: AccountFormMode) {
+    if (nextMode === formMode) {
+      return;
+    }
+
+    if (nextMode === "form") {
+      try {
+        accountForm.reset(parseJsonDraft(jsonText));
+      } catch (error) {
+        setFeedback({
+          error: getErrorMessage(error),
+          status: "error",
+        });
+        return;
+      }
+    } else {
+      setJsonText(toJsonText(accountForm.getValues()));
+    }
+
+    setFeedback({ status: "idle" });
+    setFormMode(nextMode);
+  }
+
+  async function submit(formDraft?: AccountFormDraft) {
     setFeedback({
       label: t("settings.mailAccounts.saving"),
       status: "loading",
     });
     try {
-      const saved = await saveMailAccount(toSaveInput(draft));
+      const saved = await saveMailAccount(getCurrentInput(formDraft));
       setFeedback({
         message: t("settings.mailAccounts.saved"),
         status: "success",
       });
-      await loadAccounts();
-      setDraft(toDraft(saved));
+      await loadAccounts(saved);
     } catch (error) {
       setFeedback({
         error: getErrorMessage(error),
@@ -187,13 +322,13 @@ export function SettingsPage() {
     }
   }
 
-  async function testConnection() {
+  async function testConnection(formDraft?: AccountFormDraft) {
     setFeedback({
       label: t("settings.mailAccounts.testing"),
       status: "loading",
     });
     try {
-      await testMailAccountConnection(toSaveInput(draft));
+      await testMailAccountConnection(getCurrentInput(formDraft));
       setFeedback({
         message: t("settings.mailAccounts.testPassed"),
         status: "success",
@@ -217,7 +352,7 @@ export function SettingsPage() {
     });
     try {
       await deleteMailAccount({ accountId: draft.id });
-      setDraft(cloneEmptyDraft());
+      accountForm.reset(cloneEmptyDraft());
       setFeedback({
         message: t("settings.mailAccounts.deleted"),
         status: "success",
@@ -240,7 +375,7 @@ export function SettingsPage() {
   return (
     <section
       aria-label={t("settings.title")}
-      className="grid h-full min-h-0 overflow-hidden bg-background md:grid-cols-[240px_minmax(0,1fr)]"
+      className="grid h-full min-h-0 overflow-hidden bg-background md:grid-cols-[280px_minmax(0,1fr)]"
     >
       <SettingsSidebar
         onSelectSection={setSelectedSection}
@@ -250,6 +385,11 @@ export function SettingsPage() {
         aria-labelledby={mainTitleId}
         className="min-h-0 overflow-y-auto bg-background"
       >
+        <div
+          aria-hidden="true"
+          className="draglayer hidden h-16 group-data-[platform=darwin]/app-shell:block"
+          data-settings-window-drag-region=""
+        />
         {selectedSection === "general" ? (
           <SettingsOverview
             accountCount={accounts.length}
@@ -261,14 +401,20 @@ export function SettingsPage() {
             accounts={accounts}
             draft={draft}
             feedback={feedback}
+            form={accountForm}
+            formMode={formMode}
+            jsonText={jsonText}
             onCreate={() => {
-              setDraft(cloneEmptyDraft());
+              accountForm.reset(cloneEmptyDraft());
+              setFormMode("form");
               setFeedback({ status: "idle" });
             }}
             onDelete={deleteSelectedAccount}
-            onDraftChange={setDraft}
+            onJsonTextChange={setJsonText}
+            onModeChange={changeFormMode}
             onSelect={(account) => {
-              setDraft(toDraft(account));
+              accountForm.reset(toDraft(account));
+              setFormMode("form");
               setFeedback({ status: "idle" });
             }}
             onSubmit={submit}
@@ -292,38 +438,35 @@ function SettingsSidebar({
   return (
     <aside
       aria-label={t("settings.title")}
-      className="min-h-0 border-b bg-sidebar/80 md:border-r md:border-b-0"
+      className="flex min-h-0 flex-col border-b bg-sidebar/70 md:border-r md:border-b-0"
     >
-      <div className="draglayer border-b px-3 py-2">
-        <div className="no-drag group-data-[platform=darwin]/app-shell:pl-[76px]">
-          <Button
-            asChild
-            className="w-full justify-start gap-2 text-sidebar-foreground hover:bg-sidebar-accent/70 hover:text-sidebar-accent-foreground"
-            size="sm"
-            variant="ghost"
+      <div className="draglayer hidden h-14 shrink-0 group-data-[platform=darwin]/app-shell:block" />
+      <div className="px-3 pt-3 pb-2 group-data-[platform=darwin]/app-shell:pt-0">
+        <Button
+          asChild
+          className="h-9 w-full justify-start gap-2 px-2 text-muted-foreground text-xs hover:bg-sidebar-accent/70 hover:text-sidebar-accent-foreground"
+          size="sm"
+          variant="ghost"
+        >
+          <Link
+            aria-label={t("settings.backToApp")}
+            title={t("settings.backToApp")}
+            to="/"
           >
-            <Link
-              aria-label={t("settings.backToApp")}
-              title={t("settings.backToApp")}
-              to="/"
-            >
-              <ArrowLeft className="size-3.5 text-muted-foreground" />
-              <span className="min-w-0 truncate">
-                {t("settings.backToApp")}
-              </span>
-            </Link>
-          </Button>
-        </div>
+            <ArrowLeft className="size-3.5 text-muted-foreground" />
+            <span className="min-w-0 truncate">{t("settings.backToApp")}</span>
+          </Link>
+        </Button>
       </div>
-      <nav aria-label={t("settings.title")} className="px-3 py-3">
+      <nav aria-label={t("settings.title")} className="px-3">
         <SettingsSidebarButton
-          icon={<SettingsIcon className="size-3.5 text-muted-foreground" />}
+          icon={<SettingsIcon className="size-4" />}
           isSelected={selectedSection === "general"}
-          label={t("settings.title")}
+          label={t("settings.general.title")}
           onClick={() => onSelectSection("general")}
         />
         <SettingsSidebarButton
-          icon={<Mail className="size-3.5 text-muted-foreground" />}
+          icon={<Mail className="size-4" />}
           isSelected={selectedSection === "mailAccounts"}
           label={t("settings.mailAccounts.title")}
           onClick={() => onSelectSection("mailAccounts")}
@@ -347,9 +490,9 @@ function SettingsSidebarButton({
   return (
     <button
       className={cn(
-        "mb-1 flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sidebar-foreground text-xs transition-colors",
+        "mb-1 flex h-9 w-full items-center gap-2 rounded-md px-2.5 text-left text-sidebar-foreground text-sm transition-colors",
         isSelected
-          ? "bg-sidebar-accent text-sidebar-accent-foreground"
+          ? "bg-sidebar-accent text-sidebar-accent-foreground shadow-sm"
           : "hover:bg-sidebar-accent/70 hover:text-sidebar-accent-foreground"
       )}
       onClick={onClick}
@@ -371,41 +514,115 @@ function SettingsOverview({
   const { t } = useTranslation();
 
   return (
-    <div className="min-h-0">
-      <div className="border-b px-5 py-4">
-        <h1 className="font-semibold text-sm" id="settings-overview-title">
-          {t("settings.title")}
+    <SettingsContentShell
+      description={t("settings.general.description")}
+      title={t("settings.general.title")}
+      titleId="settings-overview-title"
+    >
+      <SettingsBlock title={t("settings.general.mailSection")}>
+        <SettingsRow
+          action={
+            <Button onClick={onOpenMailAccounts} size="sm" type="button">
+              {t("settings.general.manage")}
+            </Button>
+          }
+          description={t("settings.mailAccounts.description")}
+          icon={<Mail className="size-4" />}
+          title={t("settings.mailAccounts.title")}
+          value={t("settings.mailAccounts.accountCount", {
+            count: accountCount,
+          })}
+        />
+        <SettingsRow
+          description={t("settings.general.protocolDescription")}
+          icon={<Inbox className="size-4" />}
+          title={t("settings.general.protocol")}
+          value="IMAP + SMTP"
+        />
+        <SettingsRow
+          description={t("settings.general.localStoreDescription")}
+          icon={<MonitorCog className="size-4" />}
+          title={t("settings.general.localStore")}
+          value={t("settings.general.localStoreValue")}
+        />
+      </SettingsBlock>
+    </SettingsContentShell>
+  );
+}
+
+function SettingsContentShell({
+  children,
+  description,
+  title,
+  titleId,
+}: {
+  children: ReactNode;
+  description: string;
+  title: string;
+  titleId: string;
+}) {
+  return (
+    <div className="mx-auto w-full max-w-[56rem] px-8 pt-6 pb-16 lg:px-10">
+      <header className="draglayer select-none pb-8">
+        <h1 className="font-semibold text-base" id={titleId}>
+          {title}
         </h1>
-        <p className="mt-1 text-muted-foreground text-xs">
-          {t("settings.description")}
-        </p>
+        <p className="mt-2 text-muted-foreground text-sm">{description}</p>
+      </header>
+      <div className="grid gap-8">{children}</div>
+    </div>
+  );
+}
+
+function SettingsBlock({
+  children,
+  title,
+}: {
+  children: ReactNode;
+  title: string;
+}) {
+  return (
+    <section>
+      <h2 className="mb-4 font-semibold text-sm">{title}</h2>
+      <div className="overflow-hidden rounded-md bg-card shadow-sm ring-1 ring-border/70">
+        {children}
       </div>
-      <div className="grid max-w-3xl gap-3 px-5 py-4">
-        <button
-          className="grid gap-3 rounded-md bg-card p-4 text-left shadow-sm ring-1 ring-border/70 transition-shadow hover:shadow-md"
-          onClick={onOpenMailAccounts}
-          type="button"
-        >
-          <div className="flex items-start gap-3">
-            <div className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-foreground">
-              <Mail className="size-4" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <h2 className="font-medium text-sm">
-                {t("settings.mailAccounts.title")}
-              </h2>
-              <p className="mt-1 text-muted-foreground text-xs">
-                {t("settings.mailAccounts.description")}
-              </p>
-            </div>
-            <span className="rounded-md bg-muted px-2 py-1 text-muted-foreground text-xs tabular-nums">
-              {t("settings.mailAccounts.accountCount", {
-                count: accountCount,
-              })}
-            </span>
-          </div>
-        </button>
+    </section>
+  );
+}
+
+function SettingsRow({
+  action,
+  description,
+  icon,
+  title,
+  value,
+}: {
+  action?: ReactNode;
+  description: string;
+  icon: ReactNode;
+  title: string;
+  value?: ReactNode;
+}) {
+  return (
+    <div className="grid min-h-20 gap-3 border-border/70 border-b px-4 py-3 last:border-b-0 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
+      <div className="flex min-w-0 items-start gap-3">
+        <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+          {icon}
+        </span>
+        <div className="min-w-0">
+          <h3 className="font-medium text-sm">{title}</h3>
+          <p className="mt-1 text-muted-foreground text-xs leading-5">
+            {description}
+          </p>
+        </div>
       </div>
+      {(action || value) && (
+        <div className="flex items-center justify-end gap-3 text-muted-foreground text-sm">
+          {value && <span>{value}</span>}
+          {action}
+        </div>
+      )}
     </div>
   );
 }
@@ -415,9 +632,13 @@ function MailAccountSettings({
   accountState,
   draft,
   feedback,
+  form,
+  formMode,
+  jsonText,
   onCreate,
   onDelete,
-  onDraftChange,
+  onJsonTextChange,
+  onModeChange,
   onSelect,
   onSubmit,
   onTest,
@@ -426,26 +647,26 @@ function MailAccountSettings({
   accountState: AccountState;
   draft: AccountFormDraft;
   feedback: FeedbackState;
+  form: UseFormReturn<AccountFormDraft>;
+  formMode: AccountFormMode;
+  jsonText: string;
   onCreate: () => void;
   onDelete: () => void;
-  onDraftChange: (draft: AccountFormDraft) => void;
+  onJsonTextChange: (value: string) => void;
+  onModeChange: (mode: AccountFormMode) => void;
   onSelect: (account: MailAccount) => void;
-  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
-  onTest: () => void;
+  onSubmit: (draft?: AccountFormDraft) => void;
+  onTest: (draft?: AccountFormDraft) => void;
 }) {
   const { t } = useTranslation();
 
   return (
-    <>
-      <div className="border-b px-5 py-4">
-        <h1 className="font-semibold text-sm" id="settings-mail-accounts-title">
-          {t("settings.mailAccounts.title")}
-        </h1>
-        <p className="mt-1 text-muted-foreground text-xs">
-          {t("settings.mailAccounts.description")}
-        </p>
-      </div>
-      <div className="grid gap-0 lg:grid-cols-[260px_minmax(0,1fr)]">
+    <SettingsContentShell
+      description={t("settings.mailAccounts.description")}
+      title={t("settings.mailAccounts.title")}
+      titleId="settings-mail-accounts-title"
+    >
+      <div className="grid gap-5 xl:grid-cols-[15rem_minmax(0,1fr)]">
         <AccountList
           accountState={accountState}
           accounts={accounts}
@@ -456,13 +677,17 @@ function MailAccountSettings({
         <AccountForm
           draft={draft}
           feedback={feedback}
+          form={form}
+          formMode={formMode}
+          jsonText={jsonText}
           onDelete={onDelete}
-          onDraftChange={onDraftChange}
+          onJsonTextChange={onJsonTextChange}
+          onModeChange={onModeChange}
           onSubmit={onSubmit}
           onTest={onTest}
         />
       </div>
-    </>
+    </SettingsContentShell>
   );
 }
 
@@ -482,7 +707,7 @@ function AccountList({
   const { t } = useTranslation();
 
   return (
-    <section className="border-b px-4 py-4 lg:min-h-[calc(100vh-56px)] lg:border-r lg:border-b-0">
+    <section className="h-fit rounded-md bg-card p-4 shadow-sm ring-1 ring-border/70">
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
           <h2 className="font-medium text-xs">
@@ -543,17 +768,25 @@ function AccountList({
 function AccountForm({
   draft,
   feedback,
+  form,
+  formMode,
+  jsonText,
   onDelete,
-  onDraftChange,
+  onJsonTextChange,
+  onModeChange,
   onSubmit,
   onTest,
 }: {
   draft: AccountFormDraft;
   feedback: FeedbackState;
+  form: UseFormReturn<AccountFormDraft>;
+  formMode: AccountFormMode;
+  jsonText: string;
   onDelete: () => void;
-  onDraftChange: (draft: AccountFormDraft) => void;
-  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
-  onTest: () => void;
+  onJsonTextChange: (value: string) => void;
+  onModeChange: (mode: AccountFormMode) => void;
+  onSubmit: (draft?: AccountFormDraft) => void;
+  onTest: (draft?: AccountFormDraft) => void;
 }) {
   const { t } = useTranslation();
   const busy = feedback.status === "loading";
@@ -562,116 +795,214 @@ function AccountForm({
     ? t("settings.mailAccounts.passwordPlaceholderSaved")
     : t("settings.mailAccounts.passwordPlaceholderNew");
 
+  const submit =
+    formMode === "form"
+      ? form.handleSubmit(onSubmit)
+      : (event: FormEvent<HTMLFormElement>) => {
+          event.preventDefault();
+          onSubmit();
+        };
+
+  function testConnection() {
+    if (formMode === "form") {
+      form.handleSubmit(onTest)();
+      return;
+    }
+
+    onTest();
+  }
+
   return (
-    <form className="min-w-0" onSubmit={onSubmit}>
-      <div className="border-b px-5 py-4">
-        <div className="max-w-4xl">
-          <p className="font-medium text-sm">
-            {isExistingAccount
-              ? t("settings.mailAccounts.editAccount")
-              : t("settings.mailAccounts.addAccount")}
-          </p>
-          <p className="mt-1 text-muted-foreground text-xs">
-            {t("settings.mailAccounts.registrationDescription")}
-          </p>
-        </div>
-        <div className="mt-4 grid max-w-4xl gap-2 md:grid-cols-3">
-          <SetupStepSummary
-            description={t("settings.mailAccounts.identityStepDescription")}
-            icon={<UserRound className="size-3.5" />}
-            step="1"
-            title={t("settings.mailAccounts.identity")}
-          />
-          <SetupStepSummary
-            description={t("settings.mailAccounts.imapDescription")}
-            icon={<Inbox className="size-3.5" />}
-            step="2"
-            title={t("settings.mailAccounts.imap")}
-          />
-          <SetupStepSummary
-            description={t("settings.mailAccounts.smtpDescription")}
-            icon={<Send className="size-3.5" />}
-            step="3"
-            title={t("settings.mailAccounts.smtp")}
-          />
-        </div>
-      </div>
-      <div className="grid max-w-4xl gap-4 px-5 py-4">
-        <SetupSection
-          description={t("settings.mailAccounts.identityStepDescription")}
-          icon={<UserRound className="size-4" />}
-          step="1"
-          title={t("settings.mailAccounts.identity")}
-        >
-          <div className="grid gap-3 md:grid-cols-2">
-            <TextField
-              label={t("settings.mailAccounts.displayName")}
-              onChange={(value) =>
-                onDraftChange({ ...draft, displayName: value })
-              }
-              value={draft.displayName}
+    <Form {...form}>
+      <form className="min-w-0" onSubmit={submit}>
+        <div className="pb-4">
+          <div className="max-w-3xl">
+            <p className="font-medium text-sm">
+              {isExistingAccount
+                ? t("settings.mailAccounts.editAccount")
+                : t("settings.mailAccounts.addAccount")}
+            </p>
+            <p className="mt-1 text-muted-foreground text-xs">
+              {t("settings.mailAccounts.registrationDescription")}
+            </p>
+          </div>
+          <div className="mt-3 inline-flex rounded-md bg-muted p-1">
+            <ModeButton
+              icon={<SlidersHorizontal className="size-3.5" />}
+              isSelected={formMode === "form"}
+              label={t("settings.mailAccounts.formMode")}
+              onClick={() => onModeChange("form")}
             />
-            <TextField
-              label={t("settings.mailAccounts.emailAddress")}
-              onChange={(value) =>
-                onDraftChange({ ...draft, emailAddress: value })
-              }
-              type="email"
-              value={draft.emailAddress}
+            <ModeButton
+              icon={<FileJson className="size-3.5" />}
+              isSelected={formMode === "json"}
+              label={t("settings.mailAccounts.jsonMode")}
+              onClick={() => onModeChange("json")}
             />
           </div>
-        </SetupSection>
-        <div className="grid gap-4 xl:grid-cols-2">
-          <ConnectionSection
-            connection={draft.imap}
-            description={t("settings.mailAccounts.imapDescription")}
-            icon={<Inbox className="size-4" />}
-            onChange={(imap) => onDraftChange({ ...draft, imap })}
-            passwordPlaceholder={passwordPlaceholder}
-            step="2"
-            title={t("settings.mailAccounts.imap")}
-          />
-          <ConnectionSection
-            connection={draft.smtp}
-            description={t("settings.mailAccounts.smtpDescription")}
-            icon={<Send className="size-4" />}
-            onChange={(smtp) => onDraftChange({ ...draft, smtp })}
-            passwordPlaceholder={passwordPlaceholder}
-            step="3"
-            title={t("settings.mailAccounts.smtp")}
-          />
+          <div className="mt-4 hidden max-w-3xl gap-2 xl:grid xl:grid-cols-3">
+            <SetupStepSummary
+              description={t("settings.mailAccounts.identityStepDescription")}
+              icon={<UserRound className="size-3.5" />}
+              step="1"
+              title={t("settings.mailAccounts.identity")}
+            />
+            <SetupStepSummary
+              description={t("settings.mailAccounts.imapDescription")}
+              icon={<Inbox className="size-3.5" />}
+              step="2"
+              title={t("settings.mailAccounts.imap")}
+            />
+            <SetupStepSummary
+              description={t("settings.mailAccounts.smtpDescription")}
+              icon={<Send className="size-3.5" />}
+              step="3"
+              title={t("settings.mailAccounts.smtp")}
+            />
+          </div>
         </div>
-        <FeedbackBanner feedback={feedback} />
-      </div>
-      <div className="flex flex-wrap items-center gap-2 border-t bg-background/95 px-5 py-3">
-        <Button
-          className="gap-2"
-          disabled={busy}
-          onClick={onTest}
-          type="button"
-          variant="outline"
-        >
-          <Plug className="size-4" />
-          {t("settings.mailAccounts.test")}
-        </Button>
-        <Button className="gap-2" disabled={busy} type="submit">
-          <CheckCircle2 className="size-4" />
-          {t("settings.mailAccounts.save")}
-        </Button>
-        {draft.id && (
+        <div className="grid max-w-3xl gap-4">
+          {formMode === "form" ? (
+            <>
+              <SetupSection
+                description={t("settings.mailAccounts.identityStepDescription")}
+                icon={<UserRound className="size-4" />}
+                step="1"
+                title={t("settings.mailAccounts.identity")}
+              >
+                <div className="grid gap-3 md:grid-cols-2">
+                  <TextField
+                    control={form.control}
+                    label={t("settings.mailAccounts.displayName")}
+                    name="displayName"
+                  />
+                  <TextField
+                    control={form.control}
+                    label={t("settings.mailAccounts.emailAddress")}
+                    name="emailAddress"
+                    type="email"
+                  />
+                </div>
+              </SetupSection>
+              <div className="grid gap-4 2xl:grid-cols-2">
+                <ConnectionSection
+                  control={form.control}
+                  description={t("settings.mailAccounts.imapDescription")}
+                  icon={<Inbox className="size-4" />}
+                  name="imap"
+                  passwordPlaceholder={passwordPlaceholder}
+                  step="2"
+                  title={t("settings.mailAccounts.imap")}
+                />
+                <ConnectionSection
+                  control={form.control}
+                  description={t("settings.mailAccounts.smtpDescription")}
+                  icon={<Send className="size-4" />}
+                  name="smtp"
+                  passwordPlaceholder={passwordPlaceholder}
+                  step="3"
+                  title={t("settings.mailAccounts.smtp")}
+                />
+              </div>
+            </>
+          ) : (
+            <JsonAccountEditor onChange={onJsonTextChange} value={jsonText} />
+          )}
+          <FeedbackBanner feedback={feedback} />
+        </div>
+        <div className="mt-4 flex flex-wrap items-center gap-2">
           <Button
-            className="ml-auto gap-2"
+            className="gap-2"
             disabled={busy}
-            onClick={onDelete}
+            onClick={testConnection}
             type="button"
             variant="outline"
           >
-            <Trash2 className="size-4" />
-            {t("settings.mailAccounts.delete")}
+            <Plug className="size-4" />
+            {t("settings.mailAccounts.test")}
           </Button>
-        )}
+          <Button className="gap-2" disabled={busy} type="submit">
+            <CheckCircle2 className="size-4" />
+            {t("settings.mailAccounts.save")}
+          </Button>
+          {draft.id && (
+            <Button
+              className="ml-auto gap-2"
+              disabled={busy}
+              onClick={onDelete}
+              type="button"
+              variant="outline"
+            >
+              <Trash2 className="size-4" />
+              {t("settings.mailAccounts.delete")}
+            </Button>
+          )}
+        </div>
+      </form>
+    </Form>
+  );
+}
+
+function ModeButton({
+  icon,
+  isSelected,
+  label,
+  onClick,
+}: {
+  icon: ReactNode;
+  isSelected: boolean;
+  label: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      className={cn(
+        "flex h-8 min-w-24 items-center justify-center gap-1.5 rounded-sm px-2 font-medium text-xs transition-colors",
+        isSelected
+          ? "bg-background text-foreground shadow-sm"
+          : "text-muted-foreground hover:text-foreground"
+      )}
+      onClick={onClick}
+      type="button"
+    >
+      {icon}
+      <span>{label}</span>
+    </button>
+  );
+}
+
+function JsonAccountEditor({
+  onChange,
+  value,
+}: {
+  onChange: (value: string) => void;
+  value: string;
+}) {
+  const { t } = useTranslation();
+
+  return (
+    <section className="grid gap-3 rounded-md bg-card p-4 shadow-sm ring-1 ring-border/70">
+      <div className="flex gap-3">
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+          <FileJson className="size-4" />
+        </span>
+        <div className="min-w-0">
+          <h2 className="font-medium text-sm">
+            {t("settings.mailAccounts.jsonMode")}
+          </h2>
+          <p className="mt-1 text-muted-foreground text-xs">
+            {t("settings.mailAccounts.jsonDescription")}
+          </p>
+        </div>
       </div>
-    </form>
+      <Textarea
+        aria-label={t("settings.mailAccounts.jsonMode")}
+        className="min-h-80 resize-y bg-background p-3 font-mono text-xs leading-5"
+        onChange={(event) => onChange(event.currentTarget.value)}
+        spellCheck={false}
+        value={value}
+      />
+    </section>
   );
 }
 
@@ -739,18 +1070,18 @@ function SetupSection({
 }
 
 function ConnectionSection({
-  connection,
+  control,
   description,
   icon,
-  onChange,
+  name,
   passwordPlaceholder,
   step,
   title,
 }: {
-  connection: ConnectionDraft;
+  control: Control<AccountFormDraft>;
   description: string;
   icon: ReactNode;
-  onChange: (connection: ConnectionDraft) => void;
+  name: ConnectionName;
   passwordPlaceholder: string;
   step: string;
   title: string;
@@ -765,68 +1096,116 @@ function ConnectionSection({
       title={title}
     >
       <TextField
+        control={control}
         label={t("settings.mailAccounts.host")}
-        onChange={(value) => onChange({ ...connection, host: value })}
-        value={connection.host}
+        name={connectionTextFieldName(name, "host")}
       />
-      <div className="grid gap-3 md:grid-cols-[1fr_120px]">
+      <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_7rem]">
         <TextField
+          control={control}
           label={t("settings.mailAccounts.username")}
-          onChange={(value) => onChange({ ...connection, username: value })}
-          value={connection.username}
+          name={connectionTextFieldName(name, "username")}
         />
         <TextField
+          control={control}
           label={t("settings.mailAccounts.port")}
-          onChange={(value) => onChange({ ...connection, port: value })}
+          name={connectionTextFieldName(name, "port")}
           type="number"
-          value={connection.port}
         />
       </div>
       <TextField
+        control={control}
         label={t("settings.mailAccounts.password")}
-        onChange={(value) => onChange({ ...connection, password: value })}
+        name={connectionTextFieldName(name, "password")}
         placeholder={passwordPlaceholder}
         type="password"
-        value={connection.password}
       />
-      <label className="flex min-h-10 items-center gap-2 text-xs">
-        <input
-          checked={connection.secure}
-          onChange={(event) =>
-            onChange({ ...connection, secure: event.currentTarget.checked })
-          }
-          type="checkbox"
-        />
-        <span>{t("settings.mailAccounts.secure")}</span>
-      </label>
+      <SecureField
+        control={control}
+        label={t("settings.mailAccounts.secure")}
+        name={connectionSecureFieldName(name)}
+      />
     </SetupSection>
   );
 }
 
+function connectionTextFieldName(
+  connectionName: ConnectionName,
+  fieldName: "host" | "password" | "port" | "username"
+): AccountTextFieldName {
+  return `${connectionName}.${fieldName}` as AccountTextFieldName;
+}
+
+function connectionSecureFieldName(
+  connectionName: ConnectionName
+): AccountSecureFieldName {
+  return `${connectionName}.secure` as AccountSecureFieldName;
+}
+
 function TextField({
+  control,
   label,
-  onChange,
+  name,
   placeholder,
   type = "text",
-  value,
 }: {
+  control: Control<AccountFormDraft>;
   label: string;
-  onChange: (value: string) => void;
+  name: AccountTextFieldName;
   placeholder?: string;
   type?: string;
-  value: string;
 }) {
   return (
-    <label className="grid gap-1 text-xs">
-      <span className="font-medium">{label}</span>
-      <input
-        className="h-9 rounded-md bg-background px-3 text-sm outline-none ring-1 ring-border/70 transition-shadow focus:ring-2 focus:ring-ring"
-        onChange={(event) => onChange(event.currentTarget.value)}
-        placeholder={placeholder}
-        type={type}
-        value={value}
-      />
-    </label>
+    <FormField
+      control={control}
+      name={name}
+      render={({ field }) => (
+        <FormItem>
+          <FormLabel>{label}</FormLabel>
+          <FormControl>
+            <Input
+              className="h-9 bg-background px-3 text-sm"
+              placeholder={placeholder}
+              type={type}
+              {...field}
+              value={field.value ?? ""}
+            />
+          </FormControl>
+          <FormMessage />
+        </FormItem>
+      )}
+    />
+  );
+}
+
+function SecureField({
+  control,
+  label,
+  name,
+}: {
+  control: Control<AccountFormDraft>;
+  label: string;
+  name: AccountSecureFieldName;
+}) {
+  return (
+    <FormField
+      control={control}
+      name={name}
+      render={({ field }) => (
+        <FormItem className="flex min-h-10 flex-row items-center gap-2">
+          <FormControl>
+            <Checkbox
+              checked={Boolean(field.value)}
+              name={field.name}
+              onBlur={field.onBlur}
+              onCheckedChange={(checked) => field.onChange(checked === true)}
+              ref={field.ref}
+            />
+          </FormControl>
+          <FormLabel className="font-normal">{label}</FormLabel>
+        </FormItem>
+      )}
+    />
   );
 }
 

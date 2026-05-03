@@ -67,6 +67,11 @@ export const syncMailFolderInputSchema = z.object({
   limit: z.number().int().min(1),
 });
 
+export const searchMailMessagesInputSchema = z.object({
+  limit: z.number().int().min(1),
+  query: z.string().min(1),
+});
+
 export const mailAddressSchema = z.object({
   address: z.string().optional(),
   name: z.string().optional(),
@@ -81,10 +86,12 @@ export const mailAttachmentSchema = z.object({
 });
 
 export const mailMessageSummarySchema = z.object({
+  accountDisplayName: z.string().optional(),
   accountId: z.string(),
   attachments: z.array(mailAttachmentSchema),
   date: z.string().optional(),
   flags: z.array(z.string()),
+  folderName: z.string().optional(),
   folderPath: z.string(),
   from: z.array(mailAddressSchema),
   hasAttachments: z.boolean(),
@@ -156,6 +163,9 @@ export type MailFolder = z.infer<typeof mailFolderSchema>;
 export type MailMessageDetail = z.infer<typeof mailMessageDetailSchema>;
 export type MailMessageSummary = z.infer<typeof mailMessageSummarySchema>;
 export type SaveMailAccountInput = z.infer<typeof saveMailAccountInputSchema>;
+export type SearchMailMessagesInput = z.infer<
+  typeof searchMailMessagesInputSchema
+>;
 export type SendMailMessageInput = z.infer<typeof sendMailMessageInputSchema>;
 export type SendMailMessageOutput = z.infer<typeof sendMailMessageOutputSchema>;
 export type SyncMailFolderInput = z.infer<typeof syncMailFolderInputSchema>;

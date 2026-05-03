@@ -21,6 +21,19 @@ i18n.use(initReactI18next).init({
         settings: {
           backToApp: "返回应用",
           description: "管理本机邮箱客户端的页面入口和账号配置。",
+          general: {
+            description: "配置邮箱客户端的基础行为和本机能力。",
+            localStore: "本机存储",
+            localStoreDescription:
+              "账号配置保存在本机，密码由主进程加密存储，不会回显到界面。",
+            localStoreValue: "已启用",
+            mailSection: "邮箱",
+            manage: "管理",
+            protocol: "邮件协议",
+            protocolDescription:
+              "默认按 IMAP 收信、SMTP 发信组织账号和同步能力。",
+            title: "常规",
+          },
           mailAccounts: {
             accountCount: "{{count}} 个账号",
             accounts: "账号",
@@ -34,11 +47,15 @@ i18n.use(initReactI18next).init({
             emailAddress: "邮箱地址",
             empty: "还没有邮箱账号。",
             editAccount: "编辑邮箱账号",
+            formMode: "表单",
             host: "服务器",
             identity: "账号身份",
             identityStepDescription: "填写收件人看到的名称和邮箱地址。",
             imap: "IMAP 收信",
             imapDescription: "用于列文件夹、同步邮件摘要和读取正文。",
+            jsonDescription:
+              "编辑严格 JSON 配置；保存和测试时会使用同一套账号 schema 校验。",
+            jsonMode: "JSON",
             loading: "正在读取账号…",
             newAccount: "添加",
             password: "密码 / App password",
@@ -126,6 +143,7 @@ i18n.use(initReactI18next).init({
           emptyAccountsTitle: "还没有邮箱账号",
           emptyFolder: "这个文件夹没有可显示的邮件。",
           emptyReader: "选择一封邮件查看内容。",
+          emptySearch: "没有匹配的本地已同步邮件。",
           accountSummary: {
             allAccounts: "全部邮箱",
             allAccountsDetail:
@@ -142,11 +160,13 @@ i18n.use(initReactI18next).init({
           messageCount: "{{count}} 封邮件",
           loadingFolders: "正在读取文件夹…",
           loadingMessage: "正在读取邮件…",
+          localSearchCount: "{{count}} 条本地结果",
           mailList: "邮件列表",
           noAccountSelected: "未选择账号",
           openAccountSettings: "配置邮箱账号",
           search: "搜索邮件",
           searchPlaceholder: "搜索 {{scope}}",
+          searchResults: "搜索结果",
           sections: {
             accounts: "邮箱账号",
             folders: "文件夹",
@@ -188,6 +208,20 @@ i18n.use(initReactI18next).init({
         settings: {
           backToApp: "Back to app",
           description: "Manage local mailbox pages and account configuration.",
+          general: {
+            description:
+              "Configure baseline behavior and local capabilities for the mail client.",
+            localStore: "Local storage",
+            localStoreDescription:
+              "Account configuration stays on this device. Passwords are encrypted in the main process and are never echoed to the UI.",
+            localStoreValue: "Enabled",
+            mailSection: "Mail",
+            manage: "Manage",
+            protocol: "Mail protocol",
+            protocolDescription:
+              "Accounts and sync are organized around IMAP receiving and SMTP sending.",
+            title: "General",
+          },
           mailAccounts: {
             accountCount: "{{count}} accounts",
             accounts: "Accounts",
@@ -201,6 +235,7 @@ i18n.use(initReactI18next).init({
             emailAddress: "Email address",
             empty: "No mail accounts yet.",
             editAccount: "Edit mail account",
+            formMode: "Form",
             host: "Server",
             identity: "Identity",
             identityStepDescription:
@@ -208,6 +243,9 @@ i18n.use(initReactI18next).init({
             imap: "IMAP receiving",
             imapDescription:
               "Lists folders, syncs message summaries, and reads message bodies.",
+            jsonDescription:
+              "Edit strict JSON configuration. Save and test use the same account schema.",
+            jsonMode: "JSON",
             loading: "Loading accounts...",
             newAccount: "Add",
             password: "Password / App password",
@@ -298,6 +336,7 @@ i18n.use(initReactI18next).init({
           emptyAccountsTitle: "No mail accounts yet",
           emptyFolder: "This folder has no visible messages.",
           emptyReader: "Select a message to read it.",
+          emptySearch: "No matching locally synced messages.",
           accountSummary: {
             allAccounts: "All inboxes",
             allAccountsDetail:
@@ -314,11 +353,13 @@ i18n.use(initReactI18next).init({
           messageCount: "{{count}} messages",
           loadingFolders: "Loading folders...",
           loadingMessage: "Loading message...",
+          localSearchCount: "{{count}} local results",
           mailList: "Message list",
           noAccountSelected: "No account selected",
           openAccountSettings: "Configure mail accounts",
           search: "Search mail",
           searchPlaceholder: "Search {{scope}}",
+          searchResults: "Search results",
           sections: {
             accounts: "Mail accounts",
             folders: "Folders",

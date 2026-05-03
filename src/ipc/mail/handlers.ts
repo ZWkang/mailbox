@@ -11,6 +11,7 @@ import {
   mailMessageDetailSchema,
   mailMessageSummarySchema,
   saveMailAccountInputSchema,
+  searchMailMessagesInputSchema,
   sendMailMessageInputSchema,
   sendMailMessageOutputSchema,
   syncMailFolderInputSchema,
@@ -69,6 +70,14 @@ export const getMessage = os
   .output(mailMessageDetailSchema)
   .handler(({ context, input }) =>
     context.mailProtocolService.getMessage(input.messageId)
+  );
+
+export const searchMessages = os
+  .use(ipcContext.hostContext)
+  .input(searchMailMessagesInputSchema)
+  .output(z.array(mailMessageSummarySchema))
+  .handler(({ context, input }) =>
+    context.mailProtocolService.searchMessages(input.query, input.limit)
   );
 
 export const sendMessage = os
