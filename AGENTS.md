@@ -34,6 +34,7 @@
 - `src/features/<feature>` 拥有该能力的 UI、状态、请求编排、局部工具和测试。
 - feature 之间不直接互相 import；需要共享时，下沉到 `components/shared`、`utils`、`types` 或明确的 shared action。
 - `components/ui` 只接受 props 和事件，不调用 IPC、router 或 feature 状态。
+- React 文件持续变大时要主动拆分：优先把业务能力收敛到 `src/features/<feature>`，再在 feature 的 `ui/` 内按复合组件拆出 Header、List、Row、Panel、Toolbar、Dialog 等有语义的子组件，避免单文件同时承载页面结构、状态编排、事件处理和大量 JSX。
 
 ## 开发命令
 
@@ -54,9 +55,10 @@
 - React 组件用函数组件，组件定义保持在顶层，不在组件内部临时定义子组件。
 - 写、review 或重构 React/渲染层代码时，先使用 `.agents/skills/vercel-react-best-practices/SKILL.md`。
 - 写、review 或重构 UI 视觉细节、动效、hover/press 状态、阴影、边框、排版和微交互时，先使用 `.agents/skills/make-interfaces-feel-better/SKILL.md`；React 性能规则仍使用 `.agents/skills/vercel-react-best-practices/SKILL.md`。
+- 做沉浸式、无系统标题栏或自定义标题栏/侧栏贴边页面时，必须先检查 macOS 红黄绿窗口控制区和当前 `trafficLightPosition`。顶部工具栏、角落操作、标题、搜索框等不能遮挡窗口按钮；优先复用 `BaseLayout` 的 `data-platform`、`.draglayer`、`.no-drag` 和类似 `group-data-[platform=darwin]/app-shell:pl-[76px]` 的平台避让样式。视觉验收要看真实页面或截图里的窗口控制区，而不只看组件局部。
 - 避免 barrel 文件和宽泛 re-export；优先直接导入真实模块。
 - UI 图标优先使用 `lucide-react` 或项目已有图标库。
-- 页面配色默认参考 Radix UI Colors；具体 12-step 映射和 token 规则见 `docs/architecture/ui-color-system.md`。
+- 页面配色必须通过 Radix UI Colors 和 `src/styles/global.css` 的语义 token 落地；具体导入、12-step 映射、alias 和 raw color 禁止项见 `docs/architecture/ui-color-system.md`。
 - IPC 能力需要保持 schema、handler、action 的边界清晰；不要把主进程副作用塞进 React 组件。
 
 ## Debug-First

@@ -110,6 +110,17 @@ Feature state and mutations belong in the owning feature, not in route files or 
 - If TanStack Query is used for a feature, keep query keys explicit and feature-owned.
 - Optimistic UI is allowed only as an explicit reversible projection with snapshot, visible pending state, rollback on error, and reconciliation from the real response. Do not invent fake success states.
 
+## Large React File Splitting
+
+Large React files should be split before they become the long-term owner of unrelated concerns. Prefer feature ownership first, then compound component composition inside the feature.
+
+- Move substantial product surfaces into `src/features/<feature>` instead of letting route files or shared component folders accumulate page logic.
+- Keep the exported page or screen component as the composition root. It should read as the mailbox workflow structure, not as a full implementation dump.
+- Split feature UI into semantic compound components such as `Header`, `Toolbar`, `List`, `Row`, `Panel`, `Composer`, and `Dialog` when they represent stable parts of the workflow.
+- Keep feature-local compound components under `src/features/<feature>/ui/` until there is proven cross-feature reuse.
+- Extract state, derived data, schemas, and request orchestration into `model/` or `api/` when JSX, event handlers, and data flow start competing in the same file.
+- Do not split by arbitrary line count alone. Split when a file owns multiple responsibilities, hides workflow structure, or makes review and testing harder.
+
 ## Migration Rules
 
 - Do not rewrite the starter template into a full feature structure just for purity.

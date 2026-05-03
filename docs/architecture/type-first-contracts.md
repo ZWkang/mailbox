@@ -29,6 +29,11 @@ src/ipc/<capability>/
 ├── schemas.ts               # runtime input/output/error schemas
 ├── handlers.ts              # implementation of the schema-backed contract
 └── index.ts                 # route registration/public capability surface
+
+src/main/host/
+├── settings-store.ts        # host-owned persisted settings parsed through IPC schemas
+├── window-state.ts          # schema-backed BrowserWindow restore state
+└── *.ts                     # Electron adapters hidden behind IPC/actions
 ```
 
 ## Contract Order
@@ -49,6 +54,7 @@ This order is especially important for IPC, localStorage, file/system calls, and
 Use `zod` or the project's existing schema tools at boundaries:
 
 - IPC inputs and outputs.
+- Electron host settings and window state stored under `app.getPath("userData")`.
 - localStorage or persisted settings.
 - file contents.
 - shell/system command results.
@@ -86,6 +92,7 @@ The UI should render from this state directly. Do not add fake success states or
 
 - Feature contracts live in `src/features/<feature>/model` when they are feature-specific.
 - IPC contracts live in `src/ipc/<capability>/schemas.ts` when they cross the main/renderer boundary.
+- Electron host settings use the same IPC schemas in both the `src/main/host/settings-store.ts` implementation and the renderer-facing actions. Missing files may use documented defaults; malformed persisted data should throw rather than silently degrade.
 - Shared types move to `src/types` only after real cross-feature reuse exists.
 - Shared utilities move to `src/utils` only when they are business-neutral and reused.
 
@@ -96,5 +103,6 @@ The UI should render from this state directly. Do not add fake success states or
 - Do not duplicate schema and type definitions that can be inferred.
 - Do not use type assertions to paper over unvalidated runtime data.
 - Do not let UI components define backend or IPC payload shapes inline.
+- Do not let renderer code import Electron or write host settings files directly; use `src/actions/*` wrappers over typed IPC.
 
 Type-first should reduce implementation ambiguity. If a type layer makes the first real feature harder to build or debug, it is probably too abstract.
