@@ -35,7 +35,7 @@ export default function DragWindowRegion({ title }: DragWindowRegionProps) {
     <div className="flex w-full items-stretch justify-between">
       <div className="draglayer w-full">
         {title && !isMacOS && (
-          <div className="flex flex-1 select-none whitespace-nowrap p-2 text-gray-400 text-xs">
+          <div className="flex flex-1 select-none whitespace-nowrap p-2 text-muted-foreground text-xs">
             {title}
           </div>
         )}
@@ -54,7 +54,7 @@ function WindowButtons() {
   return (
     <div className="flex">
       <button
-        className="p-2 hover:bg-slate-300"
+        className="inline-flex h-7 w-7 items-center justify-center text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
         onClick={minimizeWindow}
         title="Minimize"
         type="button"
@@ -70,7 +70,7 @@ function WindowButtons() {
         </svg>
       </button>
       <button
-        className="p-2 hover:bg-slate-300"
+        className="inline-flex h-7 w-7 items-center justify-center text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
         onClick={maximizeWindow}
         title="Maximize"
         type="button"
@@ -93,7 +93,7 @@ function WindowButtons() {
         </svg>
       </button>
       <button
-        className="p-2 hover:bg-red-300"
+        className="inline-flex h-7 w-7 items-center justify-center text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
         onClick={closeWindow}
         title="Close"
         type="button"
