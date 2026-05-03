@@ -3,3 +3,12 @@
 // whether you're running in development or production).
 declare const MAIN_WINDOW_VITE_DEV_SERVER_URL: string;
 declare const MAIN_WINDOW_VITE_NAME: string;
+
+interface Window {
+  mailboxHost: {
+    onHostEvent(
+      callback: (event: import("@/types/host-events").MailboxHostEvent) => void
+    ): () => void;
+    startORPCServer(): void;
+  };
+}

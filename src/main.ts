@@ -1,58 +1,105 @@
-import path from "node:path";
-import { app, BrowserWindow } from "electron";
+import { app, BrowserWindow, MessageChannelMain } from "electron";
 import { ipcMain } from "electron/main";
 import {
   installExtension,
   REACT_DEVELOPER_TOOLS,
 } from "electron-devtools-installer";
 import { UpdateSourceType, updateElectronApp } from "update-electron-app";
-import { ipcContext } from "@/ipc/context";
 import { IPC_CHANNELS, inDevelopment } from "./constants";
-import { getBasePath } from "./utils/path";
+import { ipcContext } from "./ipc/context";
+import { installRuntimeLogCapture } from "./ipc/observability/runtime-log";
+import {
+  handleMailboxDeepLink,
+  MAILBOX_DEEP_LINK_SCHEME,
+} from "./main/host/deep-link";
+import { configureMainLogger, mainLog } from "./main/host/logger";
+import {
+  getMailAccountsPath,
+  MailAccountStore,
+} from "./main/host/mail-account-store";
+import { MailProtocolService } from "./main/host/mail-protocol";
+import { ElectronSafeStorageSecretCodec } from "./main/host/mail-secret-codec";
+import { createApplicationMenu } from "./main/host/menu";
+import { applyProxySettings } from "./main/host/network-proxy";
+import {
+  initNotificationService,
+  setNotificationsEnabled,
+} from "./main/host/notifications";
+import {
+  cleanupPowerManager,
+  setKeepAwakeDuringSync,
+} from "./main/host/power-manager";
+import {
+  getHostSettingsPath,
+  HostSettingsStore,
+} from "./main/host/settings-store";
+import { getAttachmentCacheRoot } from "./main/host/thumbnail-paths";
+import {
+  registerThumbnailHandler,
+  registerThumbnailScheme,
+} from "./main/host/thumbnail-protocol";
+import { focusFirstWindow, WindowManager } from "./main/host/window-manager";
+import {
+  getWindowStatePath,
+  loadWindowState,
+  saveWindowState,
+} from "./main/host/window-state";
 
-function createWindow() {
-  const basePath = getBasePath();
-  const preload = path.join(basePath, "preload.js");
-  const mainWindow = new BrowserWindow({
-    width: 800,
-    height: 600,
-    webPreferences: {
-      devTools: inDevelopment,
-      contextIsolation: true,
-      nodeIntegration: true,
-      nodeIntegrationInSubFrames: false,
+installRuntimeLogCapture();
+registerThumbnailScheme();
 
-      preload,
-    },
-    titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "hidden",
-    trafficLightPosition:
-      process.platform === "darwin" ? { x: 5, y: 5 } : undefined,
-  });
-  ipcContext.setMainWindow(mainWindow);
+let windowManager: WindowManager | undefined;
+let pendingDeepLink: string | undefined;
+let windowStatePath: string | undefined;
 
-  if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
-    mainWindow.loadURL(MAIN_WINDOW_VITE_DEV_SERVER_URL);
-  } else {
-    mainWindow.loadFile(
-      path.join(basePath, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`)
-    );
+function registerDeepLinkProtocol(): void {
+  if (process.defaultApp && process.argv.length >= 2) {
+    app.setAsDefaultProtocolClient(MAILBOX_DEEP_LINK_SCHEME, process.execPath, [
+      process.argv[1],
+    ]);
+    return;
+  }
+
+  app.setAsDefaultProtocolClient(MAILBOX_DEEP_LINK_SCHEME);
+}
+
+function extractDeepLink(argv: string[]): string | undefined {
+  return argv.find((value) =>
+    value.startsWith(`${MAILBOX_DEEP_LINK_SCHEME}://`)
+  );
+}
+
+function handleDeepLinkOrQueue(url: string): void {
+  if (!windowManager) {
+    pendingDeepLink = url;
+    return;
+  }
+
+  try {
+    handleMailboxDeepLink(url, windowManager);
+  } catch (error) {
+    mainLog.error("Failed to handle mailbox deep link", error);
   }
 }
 
 async function installExtensions() {
+  if (!inDevelopment) {
+    return;
+  }
+
   try {
     const result = await installExtension(REACT_DEVELOPER_TOOLS);
-    console.log(`Extensions installed successfully: ${result.name}`);
-  } catch {
-    console.error("Failed to install extensions");
+    mainLog.info(`Extension installed: ${result.name}`);
+  } catch (error) {
+    mainLog.warn("Failed to install React Developer Tools", error);
   }
 }
 
 function checkForUpdates() {
   updateElectronApp({
     updateSource: {
-      type: UpdateSourceType.ElectronPublicUpdateService,
       repo: "LuanRoger/electron-shadcn",
+      type: UpdateSourceType.ElectronPublicUpdateService,
     },
   });
 }
@@ -61,25 +108,112 @@ async function setupORPC() {
   const { rpcHandler } = await import("./ipc/handler");
 
   ipcMain.on(IPC_CHANNELS.START_ORPC_SERVER, (event) => {
-    const [serverPort] = event.ports;
+    const { port1: serverPort, port2: clientPort } = new MessageChannelMain();
 
     serverPort.start();
     rpcHandler.upgrade(serverPort);
+    event.sender.postMessage(IPC_CHANNELS.ORPC_CLIENT_PORT, null, [clientPort]);
   });
 }
 
-app.whenReady().then(async () => {
-  try {
-    createWindow();
-    await installExtensions();
-    checkForUpdates();
-    await setupORPC();
-  } catch (error) {
-    console.error("Error during app initialization:", error);
+async function createInitialWindows(manager: WindowManager): Promise<void> {
+  if (!windowStatePath) {
+    throw new Error("Window state path is not initialized.");
   }
+
+  const state = await loadWindowState(windowStatePath);
+  if (state.windows.length === 0) {
+    manager.createWindow();
+    return;
+  }
+
+  for (const savedWindow of state.windows) {
+    const window = manager.createWindow({
+      restoreUrl: savedWindow.url,
+    });
+    window.setBounds(savedWindow.bounds);
+  }
+}
+
+registerDeepLinkProtocol();
+
+app.on("open-url", (event, url) => {
+  event.preventDefault();
+  handleDeepLinkOrQueue(url);
 });
 
-//osX only
+const gotTheLock = app.requestSingleInstanceLock();
+if (gotTheLock) {
+  app.on("second-instance", (_event, commandLine) => {
+    const deepLink = extractDeepLink(commandLine);
+    if (deepLink) {
+      handleDeepLinkOrQueue(deepLink);
+      return;
+    }
+
+    if (windowManager) {
+      focusFirstWindow(windowManager);
+    }
+  });
+} else {
+  app.quit();
+}
+
+if (gotTheLock) {
+  app.whenReady().then(async () => {
+    try {
+      const userDataPath = app.getPath("userData");
+      configureMainLogger(userDataPath);
+
+      const settingsStore = new HostSettingsStore(
+        getHostSettingsPath(userDataPath)
+      );
+      const mailAccountStore = new MailAccountStore(
+        getMailAccountsPath(userDataPath),
+        new ElectronSafeStorageSecretCodec()
+      );
+      const mailProtocolService = new MailProtocolService({
+        accountStore: mailAccountStore,
+        settingsStore,
+      });
+      const attachmentRoot = getAttachmentCacheRoot(userDataPath);
+      windowStatePath = getWindowStatePath(userDataPath);
+
+      windowManager = new WindowManager();
+      ipcContext.setHostServices({
+        attachmentRoot,
+        mailProtocolService,
+        settingsStore,
+        windowManager,
+      });
+      initNotificationService(windowManager);
+      registerThumbnailHandler(attachmentRoot);
+
+      const settings = await settingsStore.read();
+      setNotificationsEnabled(settings.notifications.enabled);
+      setKeepAwakeDuringSync(settings.power.keepAwakeDuringSync);
+      await applyProxySettings(settings.proxy);
+
+      await setupORPC();
+      createApplicationMenu();
+      await createInitialWindows(windowManager);
+      await installExtensions();
+      checkForUpdates();
+
+      if (pendingDeepLink) {
+        const deepLink = pendingDeepLink;
+        pendingDeepLink = undefined;
+        handleMailboxDeepLink(deepLink, windowManager);
+      }
+
+      mainLog.info("App initialized successfully");
+    } catch (error) {
+      mainLog.error("Error during app initialization", error);
+      throw error;
+    }
+  });
+}
+
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") {
     app.quit();
@@ -87,8 +221,28 @@ app.on("window-all-closed", () => {
 });
 
 app.on("activate", () => {
+  if (!windowManager) {
+    return;
+  }
+
   if (BrowserWindow.getAllWindows().length === 0) {
-    createWindow();
+    windowManager.createWindow();
   }
 });
-//osX only ends
+
+app.on("before-quit", async (event) => {
+  if (!(windowManager && windowStatePath)) {
+    cleanupPowerManager();
+    return;
+  }
+
+  event.preventDefault();
+
+  const focusedWindow = BrowserWindow.getFocusedWindow();
+  await saveWindowState(windowStatePath, {
+    lastFocusedUrl: focusedWindow?.webContents.getURL() || undefined,
+    windows: windowManager.getWindowStates(),
+  });
+  cleanupPowerManager();
+  app.exit(0);
+});

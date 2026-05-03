@@ -6,26 +6,49 @@ import type { router } from "./router";
 
 type RPCClient = RouterClient<typeof router>;
 
-class IPCManager {
-  private readonly clientPort: MessagePort;
-  private readonly serverPort: MessagePort;
+function createDeferredRPCClient(
+  resolveClient: () => Promise<RPCClient>
+): RPCClient {
+  const buildProxy = (path: PropertyKey[]): unknown =>
+    new Proxy(() => undefined, {
+      apply(_target, _thisArg, args) {
+        return resolveClient().then((client) => {
+          const procedure = path.reduce<unknown>(
+            (value, key) => (value as Record<PropertyKey, unknown>)[key],
+            client
+          );
 
-  private readonly rpcLink: RPCLink<ClientContext>;
+          if (typeof procedure !== "function") {
+            throw new Error(
+              `oRPC procedure is not callable: ${path.join(".")}`
+            );
+          }
+
+          return procedure(...args);
+        });
+      },
+      get(_target, key) {
+        if (key === "then") {
+          return undefined;
+        }
+
+        return buildProxy([...path, key]);
+      },
+    });
+
+  return buildProxy([]) as RPCClient;
+}
+
+class IPCManager {
+  private readonly clientPromise: Promise<RPCClient>;
 
   private initialized = false;
 
   readonly client: RPCClient;
 
   constructor() {
-    const { port1: clientChannelPort, port2: serverChannelPort } =
-      new MessageChannel();
-    this.clientPort = clientChannelPort;
-    this.serverPort = serverChannelPort;
-
-    this.rpcLink = new RPCLink({
-      port: this.clientPort,
-    });
-    this.client = createORPCClient(this.rpcLink);
+    this.clientPromise = this.createClientPromise();
+    this.client = createDeferredRPCClient(() => this.clientPromise);
   }
 
   initialize() {
@@ -33,10 +56,37 @@ class IPCManager {
       return;
     }
 
-    this.clientPort.start();
-
-    window.postMessage(IPC_CHANNELS.START_ORPC_SERVER, "*", [this.serverPort]);
     this.initialized = true;
+    window.mailboxHost.startORPCServer();
+  }
+
+  private createClientPromise(): Promise<RPCClient> {
+    return new Promise((resolve, reject) => {
+      const handler = (event: MessageEvent) => {
+        if (event.data !== IPC_CHANNELS.ORPC_CLIENT_PORT) {
+          return;
+        }
+
+        window.removeEventListener("message", handler);
+
+        const [clientPort] = event.ports;
+        if (!clientPort) {
+          reject(new Error("Missing MessagePort for oRPC client startup."));
+          return;
+        }
+
+        clientPort.start();
+        resolve(
+          createORPCClient(
+            new RPCLink<ClientContext>({
+              port: clientPort,
+            })
+          )
+        );
+      };
+
+      window.addEventListener("message", handler);
+    });
   }
 }
 

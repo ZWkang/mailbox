@@ -4,6 +4,8 @@ export const LOCAL_STORAGE_KEYS = {
 };
 
 export const IPC_CHANNELS = {
+  HOST_EVENT: "mailbox-host-event",
+  ORPC_CLIENT_PORT: "orpc-client-port",
   START_ORPC_SERVER: "start-orpc-server",
 };
 

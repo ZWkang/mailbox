@@ -1,7 +1,13 @@
-import { closeWindow, maximizeWindow, minimizeWindow } from "./hadlers";
+import {
+  closeWindow,
+  maximizeWindow,
+  minimizeWindow,
+  newWindow,
+} from "./hadlers";
 
 export const window = {
-  minimizeWindow,
-  maximizeWindow,
   closeWindow,
+  maximizeWindow,
+  minimizeWindow,
+  newWindow,
 };

@@ -28,3 +28,9 @@ export const closeWindow = os
 
     window.close();
   });
+
+export const newWindow = os
+  .use(ipcContext.hostContext)
+  .handler(({ context }) => {
+    context.windowManager.createWindow();
+  });

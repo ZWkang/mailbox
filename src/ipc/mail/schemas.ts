@@ -1,0 +1,167 @@
+import { z } from "zod";
+
+export const mailConnectionSettingsSchema = z.object({
+  host: z.string().min(1),
+  port: z.number().int().min(1),
+  secure: z.boolean(),
+  username: z.string().min(1),
+});
+
+export const mailConnectionInputSchema = mailConnectionSettingsSchema.extend({
+  password: z.string().min(1).optional(),
+});
+
+export const mailAccountSchema = z.object({
+  displayName: z.string(),
+  emailAddress: z.email(),
+  hasImapPassword: z.boolean(),
+  hasSmtpPassword: z.boolean(),
+  id: z.string(),
+  imap: mailConnectionSettingsSchema,
+  smtp: mailConnectionSettingsSchema,
+});
+
+export const saveMailAccountInputSchema = z.object({
+  displayName: z.string().min(1),
+  emailAddress: z.email(),
+  id: z.string().optional(),
+  imap: mailConnectionInputSchema,
+  smtp: mailConnectionInputSchema,
+});
+
+export const deleteMailAccountInputSchema = z.object({
+  accountId: z.string().min(1),
+});
+
+export const deleteMailAccountOutputSchema = z.object({
+  deleted: z.boolean(),
+});
+
+export const testMailAccountConnectionInputSchema = saveMailAccountInputSchema;
+
+export const testMailAccountConnectionOutputSchema = z.object({
+  imap: z.object({
+    status: z.literal("connected"),
+  }),
+  smtp: z.object({
+    status: z.literal("connected"),
+  }),
+});
+
+export const listMailFoldersInputSchema = z.object({
+  accountId: z.string().min(1),
+});
+
+export const mailFolderSchema = z.object({
+  accountId: z.string(),
+  name: z.string(),
+  path: z.string(),
+  specialUse: z.string().optional(),
+  totalCount: z.number().int().nonnegative(),
+  unreadCount: z.number().int().nonnegative(),
+});
+
+export const syncMailFolderInputSchema = z.object({
+  accountId: z.string().min(1),
+  folderPath: z.string().min(1),
+  limit: z.number().int().min(1),
+});
+
+export const mailAddressSchema = z.object({
+  address: z.string().optional(),
+  name: z.string().optional(),
+});
+
+export const mailAttachmentSchema = z.object({
+  contentDisposition: z.string().optional(),
+  contentType: z.string().optional(),
+  id: z.string(),
+  name: z.string().optional(),
+  size: z.number().int().nonnegative(),
+});
+
+export const mailMessageSummarySchema = z.object({
+  accountId: z.string(),
+  attachments: z.array(mailAttachmentSchema),
+  date: z.string().optional(),
+  flags: z.array(z.string()),
+  folderPath: z.string(),
+  from: z.array(mailAddressSchema),
+  hasAttachments: z.boolean(),
+  id: z.string(),
+  preview: z.string(),
+  starred: z.boolean(),
+  subject: z.string(),
+  to: z.array(mailAddressSchema),
+  uid: z.number().int().positive(),
+  uidValidity: z.string(),
+  unread: z.boolean(),
+});
+
+export const mailMessageDetailSchema = mailMessageSummarySchema.extend({
+  bodyText: z.string(),
+});
+
+export const getMailMessageInputSchema = z.object({
+  messageId: z.string().min(1),
+});
+
+export const sendMailMessageInputSchema = z.object({
+  accountId: z.string().min(1),
+  body: z.string().min(1),
+  subject: z.string().min(1),
+  to: z.string().min(1),
+});
+
+export const sendMailAppendResultSchema = z.discriminatedUnion("status", [
+  z.object({
+    folderPath: z.string(),
+    status: z.literal("appended"),
+    uid: z.number().int().positive().optional(),
+    uidValidity: z.string().optional(),
+  }),
+  z.object({
+    error: z.string(),
+    status: z.literal("failed"),
+  }),
+  z.object({
+    reason: z.string(),
+    status: z.literal("skipped"),
+  }),
+]);
+
+export const sendMailMessageOutputSchema = z.object({
+  accepted: z.array(z.string()),
+  append: sendMailAppendResultSchema,
+  messageId: z.string(),
+  rejected: z.array(z.string()),
+  response: z.string(),
+});
+
+export type DeleteMailAccountInput = z.infer<
+  typeof deleteMailAccountInputSchema
+>;
+export type DeleteMailAccountOutput = z.infer<
+  typeof deleteMailAccountOutputSchema
+>;
+export type ListMailFoldersInput = z.infer<typeof listMailFoldersInputSchema>;
+export type MailAccount = z.infer<typeof mailAccountSchema>;
+export type MailAddress = z.infer<typeof mailAddressSchema>;
+export type MailAttachment = z.infer<typeof mailAttachmentSchema>;
+export type MailConnectionInput = z.infer<typeof mailConnectionInputSchema>;
+export type MailConnectionSettings = z.infer<
+  typeof mailConnectionSettingsSchema
+>;
+export type MailFolder = z.infer<typeof mailFolderSchema>;
+export type MailMessageDetail = z.infer<typeof mailMessageDetailSchema>;
+export type MailMessageSummary = z.infer<typeof mailMessageSummarySchema>;
+export type SaveMailAccountInput = z.infer<typeof saveMailAccountInputSchema>;
+export type SendMailMessageInput = z.infer<typeof sendMailMessageInputSchema>;
+export type SendMailMessageOutput = z.infer<typeof sendMailMessageOutputSchema>;
+export type SyncMailFolderInput = z.infer<typeof syncMailFolderInputSchema>;
+export type TestMailAccountConnectionInput = z.infer<
+  typeof testMailAccountConnectionInputSchema
+>;
+export type TestMailAccountConnectionOutput = z.infer<
+  typeof testMailAccountConnectionOutputSchema
+>;
