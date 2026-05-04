@@ -110,6 +110,26 @@ Feature state and mutations belong in the owning feature, not in route files or 
 - If TanStack Query is used for a feature, keep query keys explicit and feature-owned.
 - Optimistic UI is allowed only as an explicit reversible projection with snapshot, visible pending state, rollback on error, and reconciliation from the real response. Do not invent fake success states.
 
+For this mailbox app, optimistic UI is valid only when the owning feature can name the exact entity and restore the previous state without inventing data. Good candidates are narrow message operations such as read/unread, star/unstar, archive/unarchive, local selection, or draft editor affordances where the draft id already exists.
+
+Do not use optimistic UI for source-of-truth creation or protocol outcomes:
+
+- account registration, credential validation, or encrypted credential persistence;
+- IMAP folder sync, message fetch, parsed body/attachment writes, and local cache commits;
+- SMTP send completion, outbox retry completion, or sent-mail append;
+- host settings, window state, file-system side effects, notifications, deep links, or any IPC result where the main process owns the truth.
+
+The implementation sequence for allowed optimistic updates is:
+
+1. Snapshot every affected surface in the owning feature state.
+2. Apply one targeted temporary patch and show a visible pending marker.
+3. Block or reconcile overlapping refreshes for the same entity.
+4. On success, replace the projection with the main-process or protocol-backed response.
+5. On error, restore the snapshot and surface the real error.
+6. Refresh the authoritative data source when one exists.
+
+Multi-surface patches must be centralized in the owning feature model or api module and covered by focused tests when the same mailbox state appears in the sidebar, message list, detail pane, composer, search results, or settings surfaces.
+
 ## Large React File Splitting
 
 Large React files should be split before they become the long-term owner of unrelated concerns. Prefer feature ownership first, then compound component composition inside the feature.

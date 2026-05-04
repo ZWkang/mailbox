@@ -23,6 +23,15 @@
 
 `fix` 请求不需要每次都新建计划。只有修复改变用户可见行为、API/数据契约、布局规则、视觉方向、验证状态，或关闭已有 checklist 项时，才更新相关计划。
 
+## Phase Work
+
+当用户要求“拆分 phase”时，优先在相关当前计划中维护 phase checklist，而不是为每个 phase 新建一个计划文件。
+
+- 每个 phase 要对应可验收的规则、代码、文档或验证结果。
+- phase 可以顺序推进，但共享同一个 Context、Scope、Verification 和 Status。
+- phase 完成后把 checklist 更新到当前状态，不要留下已经完成但仍未勾选的项。
+- 如果 phase 扩展导致计划内容跨多个产品区，再回到 `INDEX.md` 判断是否应该拆出新的当前计划。
+
 ## Consolidation
 
 出现以下情况之一，最终回复前先整理计划面：

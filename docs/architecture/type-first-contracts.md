@@ -49,6 +49,18 @@ For non-trivial work, define these before implementation:
 
 This order is especially important for IPC, localStorage, file/system calls, and any data crossing main/renderer boundaries. TypeScript alone cannot verify those runtime inputs.
 
+## Source Of Truth
+
+Every cross-boundary feature must name the source of truth before UI state is wired.
+
+- IMAP is authoritative for received messages, folders, flags, sync cursors, and remote mailbox state.
+- SMTP is authoritative for send attempts only after the server accepts the message; local outbox state is a pending projection until then.
+- The Electron main process is authoritative for encrypted credentials, host settings, window state, file-system effects, notifications, power state, proxy, and other OS-facing capabilities.
+- SQLite/local cache is authoritative only for data that has already been committed by the owning main-process or protocol flow. Renderer state is a view over that data, not a substitute for it.
+- React state may hold transient input, selection, pending markers, and reversible projections, but it must not mint canonical ids, fake protocol success, or silently replace failed host/protocol work.
+
+When a feature needs optimistic UI, model it as a projection over the source of truth: stable id, snapshot, pending state, rollback path, real error display, and reconciliation from the authoritative response. If any of those pieces are missing, render loading/error/pending state instead.
+
 ## Runtime Schemas
 
 Use `zod` or the project's existing schema tools at boundaries:

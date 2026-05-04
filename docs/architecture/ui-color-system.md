@@ -42,6 +42,18 @@ Light scale 自动作用于 `:root`、`.light`、`.light-theme`；dark scale 自
 
 不要给邮箱业务再发明新的品牌色系。新增颜色前必须先证明现有 neutral / info / success / warning / danger 语义无法表达该状态。
 
+## Visual Discipline
+
+邮箱客户端是重复阅读、搜索、整理和撰写的工作台，不是营销页或展示页。视觉默认追求结构秩序，而不是装饰性创意。
+
+- 信息密度保持中高：列表、工具栏、设置表单和邮件详情要便于扫描，避免大面积装饰留白、过高 hero 字号或卡片堆叠。
+- 圆角使用小到中等半径。普通按钮、输入框、列表项、表格、弹窗和设置面板必须像同一个产品；不要默认把所有容器做成超大圆角。
+- 层级优先靠 token 化的背景、边框、hover、selected、pressed、focus ring 和排版间距表达。不要用重阴影制造普通层级，关键弹层或强调容器才允许极轻阴影。
+- 渐变只允许作为少量强调或品牌性点缀。普通 panel、card、sidebar、toolbar、mail row、settings section 不使用渐变铺底。
+- badge/pill 只用于少量明确状态、账号/同步状态或重要元信息。不要把普通标签、按钮、工具项、提示文案都做成 pill。
+- 列表、工具栏和侧栏里的普通操作默认低调，优先 ghost/outline/secondary 这类状态表达；只有当前视图唯一主 CTA 才使用高对比实体按钮。
+- 视觉验收看整页结构和真实窗口 chrome，尤其是 macOS traffic lights、搜索框、工具栏按钮、分栏宽度、邮件列表行高和详情阅读区，不只看单个组件。
+
 ## 12-Step Usage
 
 | Step | Project use |
