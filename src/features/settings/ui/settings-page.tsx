@@ -196,44 +196,46 @@ export function SettingsPage() {
       />
       <main
         aria-labelledby={mainTitleId}
-        className="min-h-0 overflow-y-auto bg-background"
+        className="flex min-h-0 flex-col overflow-hidden bg-background"
       >
         <div
           aria-hidden="true"
-          className="draglayer hidden h-16 group-data-[platform=darwin]/app-shell:block"
+          className="draglayer hidden h-16 shrink-0 group-data-[platform=darwin]/app-shell:block"
           data-settings-window-drag-region=""
         />
-        {selectedSection === "general" ? (
-          <SettingsOverview
-            accountCount={accounts.length}
-            onOpenMailAccounts={() => setSelectedSection("mailAccounts")}
-          />
-        ) : (
-          <MailAccountSettings
-            accountState={accountState}
-            accounts={accounts}
-            draft={draft}
-            feedback={feedback}
-            form={accountForm}
-            formMode={formMode}
-            jsonText={jsonText}
-            onCreate={() => {
-              accountForm.reset(cloneEmptyDraft());
-              setFormMode("form");
-              setFeedback({ status: "idle" });
-            }}
-            onDelete={deleteSelectedAccount}
-            onJsonTextChange={setJsonText}
-            onModeChange={changeFormMode}
-            onSelect={(account) => {
-              accountForm.reset(toDraft(account));
-              setFormMode("form");
-              setFeedback({ status: "idle" });
-            }}
-            onSubmit={submit}
-            onTest={testConnection}
-          />
-        )}
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          {selectedSection === "general" ? (
+            <SettingsOverview
+              accountCount={accounts.length}
+              onOpenMailAccounts={() => setSelectedSection("mailAccounts")}
+            />
+          ) : (
+            <MailAccountSettings
+              accountState={accountState}
+              accounts={accounts}
+              draft={draft}
+              feedback={feedback}
+              form={accountForm}
+              formMode={formMode}
+              jsonText={jsonText}
+              onCreate={() => {
+                accountForm.reset(cloneEmptyDraft());
+                setFormMode("form");
+                setFeedback({ status: "idle" });
+              }}
+              onDelete={deleteSelectedAccount}
+              onJsonTextChange={setJsonText}
+              onModeChange={changeFormMode}
+              onSelect={(account) => {
+                accountForm.reset(toDraft(account));
+                setFormMode("form");
+                setFeedback({ status: "idle" });
+              }}
+              onSubmit={submit}
+              onTest={testConnection}
+            />
+          )}
+        </div>
       </main>
     </section>
   );

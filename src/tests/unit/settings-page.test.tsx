@@ -379,6 +379,22 @@ test("keeps account actions in a sticky explicit action bar", async () => {
   ).toBeInTheDocument();
 });
 
+test("sizes the account workspace from the available settings pane", async () => {
+  const user = userEvent.setup();
+  const { container } = renderSettingsPage();
+
+  await openMailAccounts(user);
+  await screen.findByDisplayValue("imap.example.com");
+
+  const main = screen.getByRole("main", { name: "邮箱账号" });
+  const workspace = container.querySelector("[data-account-workspace]");
+
+  expect(main).toHaveClass("overflow-hidden");
+  expect(main).not.toHaveClass("overflow-y-auto");
+  expect(workspace).toHaveClass("min-h-0", "flex-1", "overflow-hidden");
+  expect(workspace).not.toHaveClass("h-[calc(100vh-12rem)]");
+});
+
 test("deletes the selected account from the sticky action bar", async () => {
   const user = userEvent.setup();
   const { container } = renderSettingsPage();
