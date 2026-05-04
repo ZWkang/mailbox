@@ -38,6 +38,13 @@ i18n.use(initReactI18next).init({
             accountCount: "{{count}} 个账号",
             accounts: "账号",
             addAccount: "添加邮箱账号",
+            advancedJson: "高级 JSON 配置",
+            backToForm: "返回表单",
+            configurationDescription:
+              "在一个工作台里填写身份、IMAP 收信和 SMTP 发信配置。",
+            connections: "连接配置",
+            connectionsDescription:
+              "对照填写收信和发信服务器，保存和测试会使用同一套账号 schema。",
             delete: "删除账号",
             deleted: "账号已删除。",
             deleting: "正在删除账号…",
@@ -50,7 +57,7 @@ i18n.use(initReactI18next).init({
             formMode: "表单",
             host: "服务器",
             identity: "账号身份",
-            identityStepDescription: "填写收件人看到的名称和邮箱地址。",
+            identityDescription: "填写收件人看到的名称和邮箱地址。",
             imap: "IMAP 收信",
             imapDescription: "用于列文件夹、同步邮件摘要和读取正文。",
             jsonDescription:
@@ -63,8 +70,6 @@ i18n.use(initReactI18next).init({
             passwordPlaceholderNew: "新账号必须填写密码",
             passwordPlaceholderSaved: "留空则保留已保存密码",
             port: "端口",
-            registrationDescription:
-              "按账号身份、IMAP 收信、SMTP 发信三个阶段完成本地账号配置。",
             save: "保存账号",
             saved: "账号已保存。",
             saving: "正在保存账号…",
@@ -226,6 +231,13 @@ i18n.use(initReactI18next).init({
             accountCount: "{{count}} accounts",
             accounts: "Accounts",
             addAccount: "Add mail account",
+            advancedJson: "Advanced JSON configuration",
+            backToForm: "Back to form",
+            configurationDescription:
+              "Configure identity, IMAP receiving, and SMTP sending in one workspace.",
+            connections: "Connection settings",
+            connectionsDescription:
+              "Fill receiving and sending server settings side by side. Save and test use the same account schema.",
             delete: "Delete account",
             deleted: "Account deleted.",
             deleting: "Deleting account...",
@@ -238,7 +250,7 @@ i18n.use(initReactI18next).init({
             formMode: "Form",
             host: "Server",
             identity: "Identity",
-            identityStepDescription:
+            identityDescription:
               "Set the name recipients see and the email address for this account.",
             imap: "IMAP receiving",
             imapDescription:
@@ -253,8 +265,6 @@ i18n.use(initReactI18next).init({
             passwordPlaceholderNew: "Password is required for a new account",
             passwordPlaceholderSaved: "Leave blank to keep the saved password",
             port: "Port",
-            registrationDescription:
-              "Configure the local account in three stages: identity, IMAP receiving, and SMTP sending.",
             save: "Save account",
             saved: "Account saved.",
             saving: "Saving account...",

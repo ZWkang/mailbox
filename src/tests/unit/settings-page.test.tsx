@@ -48,6 +48,8 @@ const account = {
 
 const JSON_PARSE_ERROR_PATTERN = /Expected|Unexpected/;
 const INVALID_EMAIL_PATTERN = /Invalid email address/;
+const FORM_SCHEMA_ERROR_PATTERN = /Invalid|Too small/;
+const PERSISTENT_CONNECTED_PATTERN = /已连接|connected/i;
 
 beforeEach(async () => {
   localStorage.clear();
@@ -108,6 +110,10 @@ test("switches settings sidebar entries as clickable pages", async () => {
 
   expect(screen.getByRole("main", { name: "邮箱账号" })).toBeInTheDocument();
   expect(screen.getByDisplayValue("imap.example.com")).toBeInTheDocument();
+  expect(screen.getByText("Work").closest("button")).toHaveAttribute(
+    "aria-current",
+    "true"
+  );
 });
 
 test("keeps settings chrome draggable without putting return action beside traffic lights", async () => {
@@ -137,9 +143,7 @@ test("saves a new IMAP and SMTP account from the form", async () => {
   await openMailAccounts(user);
 
   expect(
-    screen.getByText(
-      "按账号身份、IMAP 收信、SMTP 发信三个阶段完成本地账号配置。"
-    )
+    screen.getByText("在一个工作台里填写身份、IMAP 收信和 SMTP 发信配置。")
   ).toBeInTheDocument();
   await user.type(screen.getByLabelText("显示名称"), "Work");
   await user.type(screen.getByLabelText("邮箱地址"), "work@example.com");
@@ -178,15 +182,21 @@ test("saves a new IMAP and SMTP account from the form", async () => {
   });
 });
 
-test("switches generated draft JSON back to the form without save validation", async () => {
+test("keeps JSON editing behind the advanced account configuration entry", async () => {
   const user = userEvent.setup();
   vi.mocked(listMailAccounts).mockResolvedValue([]);
 
   renderSettingsPage();
   await openMailAccounts(user);
 
-  await user.click(await screen.findByRole("button", { name: "JSON" }));
-  await user.click(screen.getByRole("button", { name: "表单" }));
+  expect(
+    screen.queryByRole("button", { name: "JSON" })
+  ).not.toBeInTheDocument();
+
+  await user.click(
+    await screen.findByRole("button", { name: "高级 JSON 配置" })
+  );
+  await user.click(screen.getByRole("button", { name: "返回表单" }));
 
   expect(screen.getByLabelText("显示名称")).toBeInTheDocument();
   expect(screen.queryByText(INVALID_EMAIL_PATTERN)).not.toBeInTheDocument();
@@ -199,7 +209,9 @@ test("saves a new IMAP and SMTP account from strict JSON mode", async () => {
   renderSettingsPage();
   await openMailAccounts(user);
 
-  await user.click(await screen.findByRole("button", { name: "JSON" }));
+  await user.click(
+    await screen.findByRole("button", { name: "高级 JSON 配置" })
+  );
   fireEvent.change(screen.getByLabelText("JSON"), {
     target: {
       value: JSON.stringify(
@@ -257,7 +269,9 @@ test("keeps invalid JSON visible instead of saving a fake account", async () => 
   renderSettingsPage();
   await openMailAccounts(user);
 
-  await user.click(await screen.findByRole("button", { name: "JSON" }));
+  await user.click(
+    await screen.findByRole("button", { name: "高级 JSON 配置" })
+  );
   fireEvent.change(screen.getByLabelText("JSON"), {
     target: { value: "{not-json" },
   });
@@ -297,4 +311,88 @@ test("tests the current account connection without exposing saved passwords", as
       },
     });
   });
+});
+
+test("surfaces form schema errors without saving fake account data", async () => {
+  const user = userEvent.setup();
+  vi.mocked(listMailAccounts).mockResolvedValue([]);
+  vi.mocked(saveMailAccount).mockClear();
+
+  renderSettingsPage();
+  await openMailAccounts(user);
+
+  await user.type(screen.getByLabelText("显示名称"), "Work");
+  await user.type(screen.getByLabelText("邮箱地址"), "work@example.com");
+  await user.click(screen.getByRole("button", { name: "保存账号" }));
+
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    FORM_SCHEMA_ERROR_PATTERN
+  );
+  expect(saveMailAccount).not.toHaveBeenCalled();
+});
+
+test("does not show a fake persistent connection state in the account list", async () => {
+  const user = userEvent.setup();
+  const { container } = renderSettingsPage();
+
+  await openMailAccounts(user);
+  await screen.findByDisplayValue("imap.example.com");
+
+  expect(
+    screen.queryByText(PERSISTENT_CONNECTED_PATTERN)
+  ).not.toBeInTheDocument();
+  expect(container.querySelector(".bg-success")).not.toBeInTheDocument();
+});
+
+test("does not infer server hosts from the email address", async () => {
+  const user = userEvent.setup();
+  vi.mocked(listMailAccounts).mockResolvedValue([]);
+
+  renderSettingsPage();
+  await openMailAccounts(user);
+
+  await user.type(screen.getByLabelText("邮箱地址"), "work@example.com");
+
+  const hosts = screen.getAllByLabelText("服务器");
+  expect(hosts[0]).toHaveValue("");
+  expect(hosts[1]).toHaveValue("");
+});
+
+test("keeps account actions in a sticky explicit action bar", async () => {
+  const user = userEvent.setup();
+  const { container } = renderSettingsPage();
+
+  await openMailAccounts(user);
+  await screen.findByDisplayValue("imap.example.com");
+
+  const actionBar = container.querySelector("[data-account-action-bar]");
+
+  expect(actionBar).toHaveClass("sticky");
+  expect(
+    within(actionBar as HTMLElement).getByRole("button", { name: "测试连接" })
+  ).toBeInTheDocument();
+  expect(
+    within(actionBar as HTMLElement).getByRole("button", { name: "保存账号" })
+  ).toBeInTheDocument();
+  expect(
+    within(actionBar as HTMLElement).getByRole("button", { name: "删除账号" })
+  ).toBeInTheDocument();
+});
+
+test("deletes the selected account from the sticky action bar", async () => {
+  const user = userEvent.setup();
+  const { container } = renderSettingsPage();
+
+  await openMailAccounts(user);
+  await screen.findByDisplayValue("imap.example.com");
+
+  const actionBar = container.querySelector("[data-account-action-bar]");
+  await user.click(
+    within(actionBar as HTMLElement).getByRole("button", { name: "删除账号" })
+  );
+
+  await waitFor(() => {
+    expect(deleteMailAccount).toHaveBeenCalledWith({ accountId: "account-1" });
+  });
+  expect(await screen.findByRole("status")).toHaveTextContent("账号已删除。");
 });
