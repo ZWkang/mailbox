@@ -1,67 +1,74 @@
 import { useTranslation } from "react-i18next";
 import type { MailAccount } from "@/ipc/mail/schemas";
-import { AccountForm } from "./account-form";
+import { AccountImportDialog } from "./account-import-dialog";
 import { AccountList } from "./account-list";
+import { FeedbackBanner } from "./feedback-banner";
 import type { AccountImportDraft, AccountState, FeedbackState } from "./types";
 
 export function MailAccountSettings({
   accounts,
   accountState,
-  feedback,
+  deletingAccountId,
+  importDialogOpen,
   importDraft,
-  onCreate,
+  importFeedback,
+  onCloseImport,
   onDelete,
   onImport,
   onImportDraftChange,
-  onSelect,
-  selectedAccountId,
+  onOpenImport,
+  pageFeedback,
 }: {
   accounts: MailAccount[];
   accountState: AccountState;
-  feedback: FeedbackState;
+  deletingAccountId?: string;
+  importDialogOpen: boolean;
   importDraft: AccountImportDraft;
-  onCreate: () => void;
-  onDelete: () => void;
+  importFeedback: FeedbackState;
+  onCloseImport: (open: boolean) => void;
+  onDelete: (account: MailAccount) => Promise<void>;
   onImport: () => void;
   onImportDraftChange: (draft: AccountImportDraft) => void;
-  onSelect: (account: MailAccount) => void;
-  selectedAccountId?: string;
+  onOpenImport: () => void;
+  pageFeedback: FeedbackState;
 }) {
   const { t } = useTranslation();
 
   return (
     <div className="mx-auto flex h-full min-h-0 w-full max-w-[56rem] flex-col px-8 pt-6 pb-6 lg:px-10">
-      <header className="draglayer select-none pb-8">
-        <h1
-          className="font-semibold text-base"
-          id="settings-mail-accounts-title"
-        >
-          {t("settings.mailAccounts.title")}
-        </h1>
-        <p className="mt-2 text-muted-foreground text-sm">
-          {t("settings.mailAccounts.description")}
-        </p>
+      <header className="draglayer select-none pb-6">
+        <div className="min-w-0 max-w-2xl">
+          <h1
+            className="font-semibold text-base"
+            id="settings-mail-accounts-title"
+          >
+            {t("settings.mailAccounts.title")}
+          </h1>
+          <p className="mt-2 text-muted-foreground text-sm">
+            {t("settings.mailAccounts.description")}
+          </p>
+        </div>
       </header>
-      <div
-        className="grid min-h-0 flex-1 overflow-hidden rounded-md bg-card shadow-sm ring-1 ring-border/70 xl:grid-cols-[16rem_minmax(0,1fr)]"
-        data-account-workspace=""
-      >
+      <div className="mb-3">
+        <FeedbackBanner feedback={pageFeedback} />
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto" data-account-workspace="">
         <AccountList
           accountState={accountState}
           accounts={accounts}
-          onCreate={onCreate}
-          onSelect={onSelect}
-          selectedAccountId={selectedAccountId}
-        />
-        <AccountForm
-          feedback={feedback}
-          importDraft={importDraft}
+          deletingAccountId={deletingAccountId}
           onDelete={onDelete}
-          onImport={onImport}
-          onImportDraftChange={onImportDraftChange}
-          selectedAccountId={selectedAccountId}
+          onOpenImport={onOpenImport}
         />
       </div>
+      <AccountImportDialog
+        feedback={importFeedback}
+        importDraft={importDraft}
+        onImport={onImport}
+        onImportDraftChange={onImportDraftChange}
+        onOpenChange={onCloseImport}
+        open={importDialogOpen}
+      />
     </div>
   );
 }

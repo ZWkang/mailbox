@@ -24,6 +24,10 @@ _Avoid_: Credential field, saved account property
 One paste-based import operation that can contain multiple provider import lines.
 _Avoid_: Account group, mailbox folder
 
+**Import Candidate**:
+A parsed, unsaved mailbox candidate shown before import validation and storage.
+_Avoid_: Mailbox Account, saved account, account draft
+
 **Import Validation**:
 A real provider authentication check performed before an import batch is saved.
 _Avoid_: Syntax check, dry run, mock connection
@@ -50,7 +54,8 @@ _Avoid_: Access token, app session token
 
 ## Relationships
 
-- A **Hotmail Import Text** is parsed into one candidate **Mailbox Account** before validation and storage.
+- A **Hotmail Import Text** is parsed into one **Import Candidate** before validation and storage.
+- A **Hotmail Import Text** can be shown as an **Import Candidate** before it passes **Import Validation**.
 - A **Mailbox Account** can have one or more **Provider Credentials** depending on the provider and protocol capability.
 - A **Provider Credential** belongs to exactly one **Mailbox Account** in local storage.
 - A **Hotmail Import Text** can carry both a **Password Credential** and an **OAuth Refresh Credential**; retaining the password does not mean Hotmail supports password-based IMAP or SMTP authentication.
@@ -58,6 +63,7 @@ _Avoid_: Access token, app session token
 - A **Hotmail Provider** supplies the IMAP host, port, TLS mode, and username convention for a **Mailbox Account** parsed from **Hotmail Import Text**.
 - An **Import Delimiter** configures parsing for the current import operation and is not part of the saved **Mailbox Account**.
 - An **Import Batch** contains zero or more non-empty **Hotmail Import Text** lines; each valid line produces one candidate **Mailbox Account**.
+- An **Import Candidate** becomes a **Mailbox Account** only after the entire **Import Batch** passes **Import Validation** and is stored.
 - An **Import Batch** should fail as a whole when any line cannot be parsed, so the user can fix the input before accounts are stored.
 - An **Import Batch** must pass **Import Validation** for every candidate **Mailbox Account** before any account is stored.
 - Failed **Import Validation** should report a line-specific **Sanitized Provider Error** rather than a generic failure.
@@ -76,6 +82,9 @@ _Avoid_: Access token, app session token
 > **Dev:** "If the user changes the delimiter, should that change the saved account?"
 > **Domain expert:** "No — the delimiter only describes how to parse the pasted import text."
 >
+> **Dev:** "Can the preview list call each parsed row a Mailbox Account?"
+> **Domain expert:** "No — before validation and storage it is only an Import Candidate."
+>
 > **Dev:** "If one line in a pasted batch is malformed, should we save the rest?"
 > **Domain expert:** "No — fail the import batch and show the line that must be fixed."
 >
@@ -88,3 +97,4 @@ _Avoid_: Access token, app session token
 ## Flagged ambiguities
 
 - "Account" can mean an app user, a mailbox identity, or a provider login. In this project, account onboarding means creating a **Mailbox Account**, not creating an app user.
+- "Pending account" or "待导入账号" means an **Import Candidate**, not a saved **Mailbox Account**.

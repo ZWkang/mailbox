@@ -6,7 +6,7 @@ import {
   listMailAccounts,
 } from "@/actions/mail";
 import type { MailAccount } from "@/ipc/mail/schemas";
-import { getErrorMessage } from "./account-form-model";
+import { getErrorMessage } from "./errors";
 import { MailAccountSettings } from "./mail-account-settings";
 import { SettingsOverview } from "./settings-overview";
 import { SettingsSidebar } from "./settings-sidebar";
@@ -29,30 +29,22 @@ export function SettingsPage() {
   const [accountState, setAccountState] = useState<AccountState>({
     status: "idle",
   });
-  const [feedback, setFeedback] = useState<FeedbackState>({ status: "idle" });
+  const [pageFeedback, setPageFeedback] = useState<FeedbackState>({
+    status: "idle",
+  });
+  const [importFeedback, setImportFeedback] = useState<FeedbackState>({
+    status: "idle",
+  });
   const [importDraft, setImportDraft] =
     useState<AccountImportDraft>(EMPTY_IMPORT_DRAFT);
-  const [selectedAccountId, setSelectedAccountId] = useState<string>();
+  const [importDialogOpen, setImportDialogOpen] = useState(false);
+  const [deletingAccountId, setDeletingAccountId] = useState<string>();
 
-  const loadAccounts = useCallback(async (selectedAccount?: MailAccount) => {
+  const loadAccounts = useCallback(async () => {
     setAccountState({ status: "loading" });
     try {
       const accounts = await listMailAccounts();
       setAccountState({ data: accounts, status: "success" });
-      setSelectedAccountId((current) => {
-        if (
-          selectedAccount &&
-          accounts.some((account) => account.id === selectedAccount.id)
-        ) {
-          return selectedAccount.id;
-        }
-
-        if (current && accounts.some((account) => account.id === current)) {
-          return current;
-        }
-
-        return accounts[0]?.id;
-      });
     } catch (error) {
       setAccountState({
         error: getErrorMessage(error),
@@ -66,50 +58,63 @@ export function SettingsPage() {
   }, [loadAccounts]);
 
   async function importAccounts() {
-    setFeedback({
+    setImportFeedback({
       label: t("settings.mailAccounts.importing"),
       status: "loading",
     });
     try {
       const imported = await importHotmailAccounts(importDraft);
-      const selected = imported.at(-1);
-      setFeedback({
+      setImportDialogOpen(false);
+      setImportFeedback({ status: "idle" });
+      setPageFeedback({
         message: t("settings.mailAccounts.imported", {
           count: imported.length,
         }),
         status: "success",
       });
-      setImportDraft((current) => ({ ...current, text: "" }));
-      await loadAccounts(selected);
+      setImportDraft(EMPTY_IMPORT_DRAFT);
+      await loadAccounts();
     } catch (error) {
-      setFeedback({
+      setImportFeedback({
         error: getErrorMessage(error),
         status: "error",
       });
     }
   }
 
-  async function deleteSelectedAccount() {
-    if (!selectedAccountId) {
-      return;
-    }
-
-    setFeedback({
+  async function deleteAccount(account: MailAccount) {
+    setDeletingAccountId(account.id);
+    setPageFeedback({
       label: t("settings.mailAccounts.deleting"),
       status: "loading",
     });
     try {
-      await deleteMailAccount({ accountId: selectedAccountId });
-      setFeedback({
+      await deleteMailAccount({ accountId: account.id });
+      setPageFeedback({
         message: t("settings.mailAccounts.deleted"),
         status: "success",
       });
       await loadAccounts();
     } catch (error) {
-      setFeedback({
+      setPageFeedback({
         error: getErrorMessage(error),
         status: "error",
       });
+    } finally {
+      setDeletingAccountId(undefined);
+    }
+  }
+
+  function openImportDialog() {
+    setImportFeedback({ status: "idle" });
+    setPageFeedback({ status: "idle" });
+    setImportDialogOpen(true);
+  }
+
+  function setImportOpen(open: boolean) {
+    setImportDialogOpen(open);
+    if (!open) {
+      setImportFeedback({ status: "idle" });
     }
   }
 
@@ -147,20 +152,16 @@ export function SettingsPage() {
             <MailAccountSettings
               accountState={accountState}
               accounts={accounts}
-              feedback={feedback}
+              deletingAccountId={deletingAccountId}
+              importDialogOpen={importDialogOpen}
               importDraft={importDraft}
-              onCreate={() => {
-                setImportDraft(EMPTY_IMPORT_DRAFT);
-                setFeedback({ status: "idle" });
-              }}
-              onDelete={deleteSelectedAccount}
+              importFeedback={importFeedback}
+              onCloseImport={setImportOpen}
+              onDelete={deleteAccount}
               onImport={importAccounts}
               onImportDraftChange={setImportDraft}
-              onSelect={(account) => {
-                setSelectedAccountId(account.id);
-                setFeedback({ status: "idle" });
-              }}
-              selectedAccountId={selectedAccountId}
+              onOpenImport={openImportDialog}
+              pageFeedback={pageFeedback}
             />
           )}
         </div>

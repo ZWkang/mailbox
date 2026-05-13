@@ -38,32 +38,27 @@ i18n.use(initReactI18next).init({
           mailAccounts: {
             accountCount: "{{count}} 个账号",
             accounts: "账号",
-            addAccount: "添加邮箱账号",
-            advancedJson: "高级 JSON 配置",
-            backToForm: "返回表单",
-            configurationDescription:
-              "粘贴 Hotmail 账号文本，验证通过后写入本机加密存储。",
-            connections: "连接配置",
-            connectionsDescription:
-              "对照填写收信和发信服务器，保存和测试会使用同一套账号 schema。",
+            auth: {
+              password: "密码",
+              xoauth2: "XOAUTH2",
+            },
+            cancel: "取消",
             delete: "删除账号",
+            deleteAccountConfirm: "确认删除",
+            deleteAccountDescription:
+              "这会删除 {{email}} 的本机账号、凭据、文件夹状态和已缓存邮件。此操作不会删除远端邮箱里的邮件。",
+            deleteAccountLabel: "删除 {{email}}",
+            deleteAccountTitle: "删除这个邮箱账号？",
             deleted: "账号已删除。",
             deleting: "正在删除账号…",
             description:
-              "导入 Hotmail 收信账号。密码和 OAuth 凭据只写入本机主进程加密存储，不会回显到界面。",
-            displayName: "显示名称",
-            emailAddress: "邮箱地址",
+              "管理已保存的 Hotmail 收信账号，导入新账号时会先完成真实验证。",
             empty: "还没有邮箱账号。",
-            editAccount: "编辑邮箱账号",
-            formMode: "表单",
-            host: "服务器",
-            identity: "账号身份",
-            identityDescription: "填写收件人看到的名称和邮箱地址。",
-            imap: "IMAP 收信",
-            imapDescription: "用于列文件夹、同步邮件摘要和读取正文。",
-            hotmailImport: "Hotmail 文本导入",
-            hotmailImportDescription:
+            emptyDescription:
+              "导入 Hotmail 文本后，验证通过的邮箱会出现在这里。",
+            importDialogDescription:
               "每行按分隔符解析为邮箱、密码、clientId 和 refreshToken；应用会自动补 Hotmail IMAP 收信配置。",
+            importDialogTitle: "导入 Hotmail 账号",
             importAccounts: "导入账号",
             imported: "已导入 {{count}} 个账号。",
             importing: "正在验证并导入账号…",
@@ -71,32 +66,25 @@ i18n.use(initReactI18next).init({
             importLines: "账号文本",
             importPlaceholder:
               "email@hotmail.com----password----client-id----refresh-token",
-            importText: "批量导入",
-            importTextDescription:
-              "一行一个账号，空行会忽略。任意一行解析或验证失败，整批不会保存。",
-            importValidationNote:
-              "导入前会逐个换取 Hotmail IMAP access token 并连接邮箱；失败会显示行号和脱敏后的真实错误。",
-            jsonDescription:
-              "编辑严格 JSON 配置；保存和测试时会使用同一套账号 schema 校验。",
-            jsonMode: "JSON",
+            importPreviewEmpty: "粘贴账号文本后会在这里显示待导入账号。",
+            importPreviewIssues: {
+              duplicate: "本批次内重复",
+              expectedFields: "应包含 4 个字段",
+              invalidEmail: "邮箱地址无效",
+              missingDelimiter: "分隔符不能为空",
+              requiredFields: "4 个字段都必须填写",
+            },
+            importPreviewLine: "第 {{lineNumber}} 行",
+            importPreviewSummary:
+              "{{validCount}} 条待导入 · {{errorCount}} 条错误",
+            importPreviewTitle: "解析预览",
             loading: "正在读取账号…",
-            newAccount: "添加",
-            password: "密码 / App password",
-            passwordPlaceholder: "留空则保留已保存密码",
-            passwordPlaceholderNew: "新账号必须填写密码",
-            passwordPlaceholderSaved: "留空则保留已保存密码",
-            port: "端口",
-            save: "保存账号",
-            saved: "账号已保存。",
-            saving: "正在保存账号…",
-            secure: "连接时直接使用 TLS",
-            smtp: "SMTP 发信",
-            smtpDescription: "用于连接测试和发送纯文本邮件。",
-            test: "测试连接",
-            testPassed: "IMAP 收信连接测试已通过。",
-            testing: "正在测试 IMAP 收信连接…",
+            openImport: "导入账号",
+            providers: {
+              custom: "自定义",
+              hotmail: "Hotmail",
+            },
             title: "邮箱账号",
-            username: "用户名",
           },
           title: "设置",
         },
@@ -262,34 +250,27 @@ i18n.use(initReactI18next).init({
           mailAccounts: {
             accountCount: "{{count}} accounts",
             accounts: "Accounts",
-            addAccount: "Add mail account",
-            advancedJson: "Advanced JSON configuration",
-            backToForm: "Back to form",
-            configurationDescription:
-              "Paste Hotmail account text. Validated accounts are stored encrypted on this device.",
-            connections: "Connection settings",
-            connectionsDescription:
-              "Fill receiving and sending server settings side by side. Save and test use the same account schema.",
+            auth: {
+              password: "Password",
+              xoauth2: "XOAUTH2",
+            },
+            cancel: "Cancel",
             delete: "Delete account",
+            deleteAccountConfirm: "Delete account",
+            deleteAccountDescription:
+              "This deletes the local account, credentials, folder state, and cached mail for {{email}}. It does not delete messages from the remote mailbox.",
+            deleteAccountLabel: "Delete {{email}}",
+            deleteAccountTitle: "Delete this mail account?",
             deleted: "Account deleted.",
             deleting: "Deleting account...",
             description:
-              "Import Hotmail receiving accounts. Passwords and OAuth credentials are encrypted in the local main process store and are never echoed to the UI.",
-            displayName: "Display name",
-            emailAddress: "Email address",
+              "Manage saved Hotmail receiving accounts. New imports are validated before they are stored.",
             empty: "No mail accounts yet.",
-            editAccount: "Edit mail account",
-            formMode: "Form",
-            host: "Server",
-            identity: "Identity",
-            identityDescription:
-              "Set the name recipients see and the email address for this account.",
-            imap: "IMAP receiving",
-            imapDescription:
-              "Lists folders, syncs message summaries, and reads message bodies.",
-            hotmailImport: "Hotmail text import",
-            hotmailImportDescription:
+            emptyDescription:
+              "Imported Hotmail text appears here after real validation passes.",
+            importDialogDescription:
               "Each line is parsed as email, password, clientId, and refreshToken. The app fills Hotmail IMAP receiving settings automatically.",
+            importDialogTitle: "Import Hotmail accounts",
             importAccounts: "Import accounts",
             imported: "Imported {{count}} accounts.",
             importing: "Validating and importing accounts...",
@@ -297,33 +278,26 @@ i18n.use(initReactI18next).init({
             importLines: "Account text",
             importPlaceholder:
               "email@hotmail.com----password----client-id----refresh-token",
-            importText: "Batch import",
-            importTextDescription:
-              "Use one account per line. Blank lines are ignored. If any line fails parsing or validation, no account is saved.",
-            importValidationNote:
-              "Before saving, the app exchanges each Hotmail refresh token for an IMAP access token and connects to the mailbox. Failures show line numbers and sanitized provider errors.",
-            jsonDescription:
-              "Edit strict JSON configuration. Save and test use the same account schema.",
-            jsonMode: "JSON",
+            importPreviewEmpty:
+              "Paste account text to preview import candidates here.",
+            importPreviewIssues: {
+              duplicate: "Duplicate in this batch",
+              expectedFields: "Expected 4 fields",
+              invalidEmail: "Invalid email address",
+              missingDelimiter: "Delimiter is required",
+              requiredFields: "All 4 fields are required",
+            },
+            importPreviewLine: "Line {{lineNumber}}",
+            importPreviewSummary:
+              "{{validCount}} candidates · {{errorCount}} errors",
+            importPreviewTitle: "Parse preview",
             loading: "Loading accounts...",
-            newAccount: "Add",
-            password: "Password / App password",
-            passwordPlaceholder: "Leave blank to keep the saved password",
-            passwordPlaceholderNew: "Password is required for a new account",
-            passwordPlaceholderSaved: "Leave blank to keep the saved password",
-            port: "Port",
-            save: "Save account",
-            saved: "Account saved.",
-            saving: "Saving account...",
-            secure: "Use TLS immediately on connect",
-            smtp: "SMTP sending",
-            smtpDescription:
-              "Used for connection tests and sending plain-text mail.",
-            test: "Test connection",
-            testPassed: "IMAP receiving connection test passed.",
-            testing: "Testing IMAP receiving connection...",
+            openImport: "Import accounts",
+            providers: {
+              custom: "Custom",
+              hotmail: "Hotmail",
+            },
             title: "Mail accounts",
-            username: "Username",
           },
           title: "Settings",
         },

@@ -58,6 +58,45 @@
 
 - Current status: diagnosis fixed and verified; Hotmail text import implemented and verified; imported-account runtime audit completed; folder-switch cache reads and default-width reader display fixed.
 
+## Phase 10: Account Import Dialog Redesign
+
+### Context
+
+- 用户明确账号页本体应展示已保存账号列表并支持删除。
+- Hotmail 文本导入不再常驻在账号页右侧，而是通过导入窗口打开。
+- 导入窗口仍沿用现有 Hotmail Import Text contract：每行 `邮箱 / 密码 / clientId / refreshToken`，分隔符可配置。
+
+### Scope
+
+- In scope:
+  - 设置页账号区域改为已保存 **Mailbox Account** 列表管理页。
+  - 新增应用内导入弹窗，包含分隔符、批量文本、脱敏解析预览和整批导入状态。
+  - 列表行支持删除已保存账号，并在删除前弹出确认。
+  - 补充 **Import Candidate** 术语，区分预览中的待导入账号和已保存 **Mailbox Account**。
+  - 清理旧手动表单 / 高级 JSON 账号配置的可见入口和未使用残留。
+- Out of scope:
+  - 不恢复通用 IMAP/SMTP 手动账号表单。
+  - 不创建新的 Electron BrowserWindow。
+  - 不新增流式逐行验证 IPC；导入时仍显示整批验证状态。
+  - 不伪造逐行网络验证成功或静默保存部分成功结果。
+
+### Checklist
+
+- [x] Add dialog primitive and Hotmail import dialog.
+- [x] Replace account workspace with saved-account list management.
+- [x] Add delete confirmation flow for saved accounts.
+- [x] Add local import preview without displaying provider credentials.
+- [x] Update domain docs, i18n, and focused tests.
+- [x] Run focused and static verification.
+
+### Verification
+
+- `bun run test -- settings-page`: passed, 1 file / 8 tests.
+- `bun run test`: passed, 16 files / 72 tests.
+- `bun run check`: passed.
+- `git diff --check`: passed.
+- `rg -n '[[:blank:]]$|^<<<<<<<|^=======$|^>>>>>>>' CONTEXT.md docs/plan/2026-05-04-hotmail-internal-server-error.md src/features/settings src/components/ui/dialog.tsx src/localization/i18n.ts src/tests/unit/settings-page.test.tsx`: no matches.
+
 ## Phase 2: Hotmail Text Import
 
 ### Scope

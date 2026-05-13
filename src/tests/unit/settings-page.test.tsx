@@ -36,6 +36,7 @@ const account = {
 
 beforeEach(async () => {
   localStorage.clear();
+  vi.clearAllMocks();
   vi.mocked(listMailAccounts).mockResolvedValue([account]);
   vi.mocked(importHotmailAccounts).mockResolvedValue([account]);
   vi.mocked(deleteMailAccount).mockResolvedValue({ deleted: true });
@@ -100,16 +101,29 @@ test("imports Hotmail accounts from configurable delimited text", async () => {
   renderSettingsPage();
   await openMailAccounts(user);
 
-  expect(screen.getByText("Hotmail 文本导入")).toBeInTheDocument();
-  expect(screen.queryByLabelText("显示名称")).not.toBeInTheDocument();
+  expect(screen.getByText("还没有邮箱账号。")).toBeInTheDocument();
+  expect(screen.queryByLabelText("账号文本")).not.toBeInTheDocument();
 
-  await user.clear(screen.getByLabelText("分隔符"));
-  await user.type(screen.getByLabelText("分隔符"), "----");
+  await user.click(screen.getAllByRole("button", { name: "导入账号" })[0]);
+
+  const dialog = screen.getByRole("dialog", { name: "导入 Hotmail 账号" });
+
+  await user.clear(within(dialog).getByLabelText("分隔符"));
+  await user.type(within(dialog).getByLabelText("分隔符"), "----");
   await user.type(
-    screen.getByLabelText("账号文本"),
+    within(dialog).getByLabelText("账号文本"),
     "work@hotmail.com----mail-password----client-id----refresh-token"
   );
-  await user.click(screen.getByRole("button", { name: "导入账号" }));
+
+  const preview = within(dialog).getByText("解析预览").closest("section");
+  expect(
+    within(preview as HTMLElement).getByText("work@hotmail.com")
+  ).toBeInTheDocument();
+  expect(preview).not.toHaveTextContent("mail-password");
+  expect(preview).not.toHaveTextContent("client-id");
+  expect(preview).not.toHaveTextContent("refresh-token");
+
+  await user.click(within(dialog).getByRole("button", { name: "导入账号" }));
 
   await waitFor(() => {
     expect(importHotmailAccounts).toHaveBeenCalledWith({
@@ -120,6 +134,9 @@ test("imports Hotmail accounts from configurable delimited text", async () => {
   expect(await screen.findByRole("status")).toHaveTextContent(
     "已导入 1 个账号。"
   );
+  expect(
+    screen.queryByRole("dialog", { name: "导入 Hotmail 账号" })
+  ).not.toBeInTheDocument();
 });
 
 test("keeps sanitized import errors visible instead of saving fake account data", async () => {
@@ -130,34 +147,36 @@ test("keeps sanitized import errors visible instead of saving fake account data"
 
   renderSettingsPage();
   await openMailAccounts(user);
+  await user.click(screen.getByRole("button", { name: "导入账号" }));
+
+  const dialog = screen.getByRole("dialog", { name: "导入 Hotmail 账号" });
 
   await user.type(
-    screen.getByLabelText("账号文本"),
+    within(dialog).getByLabelText("账号文本"),
     "bad@hotmail.com----password----client-id----refresh-token"
   );
-  await user.click(screen.getByRole("button", { name: "导入账号" }));
+  await user.click(within(dialog).getByRole("button", { name: "导入账号" }));
 
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "Line 2: OAuth token exchange failed: invalid_grant"
   );
+  expect(
+    screen.getByRole("dialog", { name: "导入 Hotmail 账号" })
+  ).toBeInTheDocument();
 });
 
-test("keeps account actions in a sticky explicit action bar", async () => {
+test("renders saved accounts as a list with core provider and auth details", async () => {
   const user = userEvent.setup();
-  const { container } = renderSettingsPage();
 
+  renderSettingsPage();
   await openMailAccounts(user);
   await screen.findByText("work@example.com");
 
-  const actionBar = container.querySelector("[data-account-action-bar]");
-
-  expect(actionBar).toHaveClass("sticky");
+  expect(screen.getByText("Hotmail · XOAUTH2")).toBeInTheDocument();
   expect(
-    within(actionBar as HTMLElement).getByRole("button", { name: "导入账号" })
+    screen.getByRole("button", { name: "删除 work@example.com" })
   ).toBeInTheDocument();
-  expect(
-    within(actionBar as HTMLElement).getByRole("button", { name: "删除账号" })
-  ).toBeInTheDocument();
+  expect(screen.queryByLabelText("账号文本")).not.toBeInTheDocument();
 });
 
 test("sizes the account workspace from the available settings pane", async () => {
@@ -172,24 +191,52 @@ test("sizes the account workspace from the available settings pane", async () =>
 
   expect(main).toHaveClass("overflow-hidden");
   expect(main).not.toHaveClass("overflow-y-auto");
-  expect(workspace).toHaveClass("min-h-0", "flex-1", "overflow-hidden");
+  expect(workspace).toHaveClass("min-h-0", "flex-1", "overflow-y-auto");
   expect(workspace).not.toHaveClass("h-[calc(100vh-12rem)]");
 });
 
-test("deletes the selected account from the sticky action bar", async () => {
+test("deletes an account after row-level confirmation", async () => {
   const user = userEvent.setup();
-  const { container } = renderSettingsPage();
 
+  renderSettingsPage();
   await openMailAccounts(user);
   await screen.findByText("work@example.com");
 
-  const actionBar = container.querySelector("[data-account-action-bar]");
   await user.click(
-    within(actionBar as HTMLElement).getByRole("button", { name: "删除账号" })
+    screen.getByRole("button", { name: "删除 work@example.com" })
+  );
+  expect(
+    screen.getByRole("dialog", { name: "删除这个邮箱账号？" })
+  ).toBeInTheDocument();
+
+  await user.click(
+    screen.getByRole("button", {
+      name: "确认删除",
+    })
   );
 
   await waitFor(() => {
     expect(deleteMailAccount).toHaveBeenCalledWith({ accountId: "account-1" });
   });
   expect(await screen.findByRole("status")).toHaveTextContent("账号已删除。");
+});
+
+test("marks local import preview errors before provider validation", async () => {
+  const user = userEvent.setup();
+
+  renderSettingsPage();
+  await openMailAccounts(user);
+  await user.click(screen.getByRole("button", { name: "导入账号" }));
+
+  const dialog = screen.getByRole("dialog", { name: "导入 Hotmail 账号" });
+  await user.type(
+    within(dialog).getByLabelText("账号文本"),
+    "bad----password----client-id----refresh-token"
+  );
+
+  expect(within(dialog).getByText("邮箱地址无效")).toBeInTheDocument();
+  expect(
+    within(dialog).getByRole("button", { name: "导入账号" })
+  ).toBeDisabled();
+  expect(importHotmailAccounts).not.toHaveBeenCalled();
 });
