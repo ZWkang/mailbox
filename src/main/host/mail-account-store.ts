@@ -5,12 +5,16 @@ import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import {
+  type DeleteMailMessageOutput,
   type MailAccount,
   type MailAddress,
   type MailConnectionSettings,
   type MailFolder,
+  type MailIncomingAuth,
   type MailMessageDetail,
   type MailMessageSummary,
+  type MailProvider,
+  type MoveMailMessageToTrashOutput,
   mailAccountSchema,
   mailAddressSchema,
   mailAttachmentSchema,
@@ -34,19 +38,43 @@ export interface SecretCodec {
 const LEGACY_MIGRATION_META_KEY = "legacyMailAccountsMigrated";
 
 const persistedConnectionSchema = z.object({
-  encryptedPassword: z.string(),
+  encryptedPassword: z.string().optional(),
   host: z.string().min(1),
   port: z.number().int().min(1),
   secure: z.boolean(),
   username: z.string().min(1),
 });
 
+const persistedOAuthCredentialsSchema = z.object({
+  encryptedClientId: z.string(),
+  encryptedRefreshToken: z.string(),
+});
+
 const persistedMailAccountSchema = z.object({
   displayName: z.string(),
   emailAddress: z.email(),
   id: z.string(),
+  incomingAuth: z.enum(["password", "xoauth2"]),
   imap: persistedConnectionSchema,
-  smtp: persistedConnectionSchema,
+  oauth: persistedOAuthCredentialsSchema.optional(),
+  provider: z.enum(["custom", "hotmail"]),
+  smtp: persistedConnectionSchema.optional(),
+});
+
+const legacyPersistedConnectionSchema = persistedConnectionSchema.extend({
+  encryptedPassword: z.string(),
+});
+
+const legacyPersistedMailAccountSchema = z.object({
+  displayName: z.string(),
+  emailAddress: z.email(),
+  id: z.string(),
+  imap: legacyPersistedConnectionSchema,
+  smtp: legacyPersistedConnectionSchema,
+});
+
+const legacyPersistedMailAccountStateSchema = z.object({
+  accounts: z.array(legacyPersistedMailAccountSchema),
 });
 
 const persistedMailAccountStateSchema = z.object({
@@ -58,6 +86,12 @@ const stringArraySchema = z.array(z.string());
 
 type PersistedConnection = z.infer<typeof persistedConnectionSchema>;
 type PersistedMailAccount = z.infer<typeof persistedMailAccountSchema>;
+type PersistedOAuthCredentials = z.infer<
+  typeof persistedOAuthCredentialsSchema
+>;
+type LegacyPersistedMailAccount = z.infer<
+  typeof legacyPersistedMailAccountSchema
+>;
 
 export type PersistedMailAccountState = z.infer<
   typeof persistedMailAccountStateSchema
@@ -67,8 +101,23 @@ export interface MailAccountWithSecrets {
   displayName: string;
   emailAddress: string;
   id: string;
-  imap: MailConnectionSettings & { password: string };
-  smtp: MailConnectionSettings & { password: string };
+  imap: MailConnectionSettings & { password?: string };
+  incomingAuth: MailIncomingAuth;
+  oauth?: {
+    clientId: string;
+    refreshToken: string;
+  };
+  provider: MailProvider;
+  smtp?: MailConnectionSettings & { password?: string };
+}
+
+export interface HotmailImportCandidate {
+  clientId: string;
+  displayName: string;
+  emailAddress: string;
+  lineNumber: number;
+  password: string;
+  refreshToken: string;
 }
 
 interface MailAccountStoreOptions {
@@ -82,6 +131,8 @@ interface AccountRow {
   display_name: string;
   email_address: string;
   id: string;
+  incoming_auth: MailIncomingAuth;
+  provider: MailProvider;
 }
 
 interface ServerRow {
@@ -95,6 +146,11 @@ interface SecretRow {
   encrypted_password: string;
 }
 
+interface OAuthCredentialsRow {
+  encrypted_client_id: string;
+  encrypted_refresh_token: string;
+}
+
 interface FolderRow {
   account_id: string;
   id: string;
@@ -106,10 +162,15 @@ interface FolderRow {
   unread_count: number;
 }
 
+interface FolderSyncStateRow {
+  path: string;
+}
+
 interface MessageRow {
   account_display_name?: string;
   account_id: string;
   attachments_json: string;
+  body_html: string | null;
   body_text: string;
   date: string | null;
   flags_json: string;
@@ -124,6 +185,13 @@ interface MessageRow {
   to_json: string;
   uid: number;
   uid_validity: string;
+  unread: number;
+}
+
+interface MessageCacheLocationRow {
+  account_id: string;
+  folder_id: string;
+  folder_path: string;
   unread: number;
 }
 
@@ -163,6 +231,18 @@ function makeFolderId(accountId: string, folderPath: string): string {
   return `folder:${accountId}:${Buffer.from(folderPath).toString("base64url")}`;
 }
 
+function toHotmailImapInput(
+  candidate: Pick<HotmailImportCandidate, "emailAddress" | "password">
+): SaveMailAccountInput["imap"] {
+  return {
+    host: "outlook.office365.com",
+    password: candidate.password,
+    port: 993,
+    secure: true,
+    username: candidate.emailAddress,
+  };
+}
+
 function toPublicConnection(
   connection: PersistedConnection
 ): MailConnectionSettings {
@@ -178,21 +258,39 @@ function toPublicAccount(account: PersistedMailAccount): MailAccount {
   return mailAccountSchema.parse({
     displayName: account.displayName,
     emailAddress: account.emailAddress,
-    hasImapPassword: !!account.imap.encryptedPassword,
-    hasSmtpPassword: !!account.smtp.encryptedPassword,
+    hasOAuthRefreshCredential: !!account.oauth?.encryptedRefreshToken,
+    hasPasswordCredential: !!account.imap.encryptedPassword,
     id: account.id,
+    incomingAuth: account.incomingAuth,
     imap: toPublicConnection(account.imap),
-    smtp: toPublicConnection(account.smtp),
+    provider: account.provider,
+    smtp: account.smtp ? toPublicConnection(account.smtp) : undefined,
   });
 }
 
 function decryptConnection(
   connection: PersistedConnection,
   codec: SecretCodec
-): MailConnectionSettings & { password: string } {
+): MailConnectionSettings & { password?: string } {
   return {
     ...toPublicConnection(connection),
-    password: codec.decrypt(connection.encryptedPassword),
+    password: connection.encryptedPassword
+      ? codec.decrypt(connection.encryptedPassword)
+      : undefined,
+  };
+}
+
+function decryptOAuthCredentials(
+  credentials: PersistedOAuthCredentials | undefined,
+  codec: SecretCodec
+): MailAccountWithSecrets["oauth"] {
+  if (!credentials) {
+    return undefined;
+  }
+
+  return {
+    clientId: codec.decrypt(credentials.encryptedClientId),
+    refreshToken: codec.decrypt(credentials.encryptedRefreshToken),
   };
 }
 
@@ -204,8 +302,11 @@ function toAccountWithSecrets(
     displayName: account.displayName,
     emailAddress: account.emailAddress,
     id: account.id,
+    incomingAuth: account.incomingAuth,
     imap: decryptConnection(account.imap, codec),
-    smtp: decryptConnection(account.smtp, codec),
+    oauth: decryptOAuthCredentials(account.oauth, codec),
+    provider: account.provider,
+    smtp: account.smtp ? decryptConnection(account.smtp, codec) : undefined,
   };
 }
 
@@ -242,13 +343,15 @@ function toPersistedConnection({
   input: SaveMailAccountInput["imap"];
   protocol: "IMAP" | "SMTP";
 }): PersistedConnection {
+  const encryptedPassword = resolveEncryptedPassword({
+    codec,
+    existing,
+    password: input.password,
+    protocol,
+  });
+
   return persistedConnectionSchema.parse({
-    encryptedPassword: resolveEncryptedPassword({
-      codec,
-      existing,
-      password: input.password,
-      protocol,
-    }),
+    encryptedPassword,
     host: input.host,
     port: input.port,
     secure: input.secure,
@@ -272,6 +375,7 @@ function toMessageDetail(row: MessageRow): MailMessageDetail {
     accountDisplayName: row.account_display_name,
     accountId: row.account_id,
     attachments: parseJson(z.array(mailAttachmentSchema), row.attachments_json),
+    bodyHtml: row.body_html ?? undefined,
     bodyText: row.body_text,
     date: row.date ?? undefined,
     flags: parseJson(stringArraySchema, row.flags_json),
@@ -293,6 +397,20 @@ function toMessageDetail(row: MessageRow): MailMessageDetail {
 function toMessageSummary(detail: MailMessageDetail): MailMessageSummary {
   const { bodyText: _bodyText, ...summary } = detail;
   return summary;
+}
+
+function fromLegacyPersistedAccount(
+  account: LegacyPersistedMailAccount
+): PersistedMailAccount {
+  return persistedMailAccountSchema.parse({
+    displayName: account.displayName,
+    emailAddress: account.emailAddress,
+    id: account.id,
+    imap: account.imap,
+    incomingAuth: "password",
+    provider: "custom",
+    smtp: account.smtp,
+  });
 }
 
 export class MailAccountStore {
@@ -373,6 +491,15 @@ export class MailAccountStore {
     return toAccountWithSecrets(candidate, this.codec);
   }
 
+  resolveHotmailCandidateWithSecrets(
+    candidate: HotmailImportCandidate
+  ): MailAccountWithSecrets {
+    return toAccountWithSecrets(
+      this.buildPersistedHotmailAccount(candidate),
+      this.codec
+    );
+  }
+
   async save(input: SaveMailAccountInput): Promise<MailAccount> {
     await this.migrateLegacyAccountsIfNeeded();
     this.assertUniqueAccountIdentity(input);
@@ -386,6 +513,50 @@ export class MailAccountStore {
     });
 
     return toPublicAccount(nextAccount);
+  }
+
+  async importHotmailAccounts(
+    candidates: HotmailImportCandidate[]
+  ): Promise<MailAccount[]> {
+    await this.migrateLegacyAccountsIfNeeded();
+
+    if (candidates.length === 0) {
+      throw new Error("At least one Hotmail account is required for import.");
+    }
+
+    const seen = new Set<string>();
+
+    for (const candidate of candidates) {
+      const identity = [
+        candidate.emailAddress.toLowerCase(),
+        "outlook.office365.com",
+        candidate.emailAddress.toLowerCase(),
+      ].join("\n");
+      if (seen.has(identity)) {
+        throw new Error(
+          `Duplicate Hotmail import account at line ${candidate.lineNumber}: ${candidate.emailAddress}.`
+        );
+      }
+      seen.add(identity);
+    }
+
+    const nextAccounts = candidates.map((candidate) =>
+      this.buildPersistedHotmailAccount(
+        candidate,
+        this.findAccountIdentity({
+          emailAddress: candidate.emailAddress,
+          imap: toHotmailImapInput(candidate),
+        })?.id
+      )
+    );
+
+    runMailDatabaseTransaction(this.client, () => {
+      for (const account of nextAccounts) {
+        this.upsertPersistedAccount(account);
+      }
+    });
+
+    return nextAccounts.map(toPublicAccount);
   }
 
   async delete(accountId: string): Promise<{ deleted: boolean }> {
@@ -410,6 +581,31 @@ export class MailAccountStore {
         this.upsertFolder(accountId, folder);
       }
     });
+  }
+
+  hydrateFolderSyncStates(
+    accountId: string,
+    folders: MailFolder[]
+  ): MailFolder[] {
+    if (folders.length === 0) {
+      return folders;
+    }
+
+    const syncedRows = this.client
+      .prepare(
+        `SELECT f.path
+         FROM mail_folders f
+         JOIN mail_sync_states s ON s.account_id = f.account_id
+          AND s.folder_id = f.id
+         WHERE f.account_id = ?`
+      )
+      .all(accountId) as FolderSyncStateRow[];
+    const syncedPaths = new Set(syncedRows.map((row) => row.path));
+
+    return folders.map((folder) => ({
+      ...folder,
+      hasSynced: syncedPaths.has(folder.path),
+    }));
   }
 
   cacheSyncedMessages({
@@ -478,6 +674,7 @@ export class MailAccountStore {
           m.has_attachments,
           m.starred,
           m.unread,
+          b.body_html,
           b.body_text,
           a.display_name AS account_display_name,
           f.name AS folder_name
@@ -490,6 +687,146 @@ export class MailAccountStore {
       .get(messageId) as MessageRow | undefined;
 
     return row ? toMessageDetail(row) : undefined;
+  }
+
+  markMessageRead(messageId: string): MailMessageDetail | undefined {
+    const row = this.client
+      .prepare(
+        `SELECT folder_id, flags_json, unread
+         FROM mail_messages
+         WHERE id = ?`
+      )
+      .get(messageId) as
+      | { flags_json: string; folder_id: string; unread: number }
+      | undefined;
+
+    if (!row) {
+      return undefined;
+    }
+
+    const flags = parseJson(stringArraySchema, row.flags_json);
+    const nextFlags = flags.includes("\\Seen") ? flags : [...flags, "\\Seen"];
+
+    runMailDatabaseTransaction(this.client, () => {
+      this.client
+        .prepare(
+          `UPDATE mail_messages
+           SET flags_json = ?, unread = 0, updated_at = ?
+           WHERE id = ?`
+        )
+        .run(JSON.stringify(nextFlags), nowIso(), messageId);
+
+      if (row.unread) {
+        this.client
+          .prepare(
+            `UPDATE mail_folders
+             SET unread_count = CASE
+              WHEN unread_count > 0 THEN unread_count - 1
+              ELSE 0
+             END,
+             updated_at = ?
+             WHERE id = ?`
+          )
+          .run(nowIso(), row.folder_id);
+      }
+    });
+
+    return this.getCachedMessage(messageId);
+  }
+
+  moveMessageToFolder(
+    messageId: string,
+    destinationFolderPath: string
+  ): MoveMailMessageToTrashOutput | undefined {
+    const row = this.getMessageCacheLocation(messageId);
+    if (!row) {
+      return undefined;
+    }
+
+    const destinationFolder = this.ensureFolder(
+      row.account_id,
+      destinationFolderPath
+    );
+    const wasUnread = Boolean(row.unread);
+
+    runMailDatabaseTransaction(this.client, () => {
+      this.deleteCachedMessageRow(messageId);
+      this.decrementFolderCounts(row.folder_id, wasUnread);
+      this.incrementFolderCounts(destinationFolder.id, wasUnread);
+    });
+
+    return {
+      accountId: row.account_id,
+      destinationFolderPath,
+      messageId,
+      sourceFolderPath: row.folder_path,
+      wasUnread,
+    };
+  }
+
+  deleteMessage(messageId: string): DeleteMailMessageOutput | undefined {
+    const row = this.getMessageCacheLocation(messageId);
+    if (!row) {
+      return undefined;
+    }
+
+    const wasUnread = Boolean(row.unread);
+
+    runMailDatabaseTransaction(this.client, () => {
+      this.deleteCachedMessageRow(messageId);
+      this.decrementFolderCounts(row.folder_id, wasUnread);
+    });
+
+    return {
+      accountId: row.account_id,
+      messageId,
+      sourceFolderPath: row.folder_path,
+      wasUnread,
+    };
+  }
+
+  listCachedMessages({
+    accountId,
+    folderPath,
+    limit,
+  }: {
+    accountId: string;
+    folderPath: string;
+    limit: number;
+  }): MailMessageSummary[] {
+    const rows = this.client
+      .prepare(
+        `SELECT
+          m.id,
+          m.account_id,
+          m.folder_path,
+          m.uid,
+          m.uid_validity,
+          m.subject,
+          m.preview,
+          m.date,
+          m.from_json,
+          m.to_json,
+          m.attachments_json,
+          m.flags_json,
+          m.has_attachments,
+          m.starred,
+          m.unread,
+          b.body_html,
+          b.body_text,
+          a.display_name AS account_display_name,
+          f.name AS folder_name
+        FROM mail_messages m
+        JOIN mail_message_bodies b ON b.message_id = m.id
+        JOIN mail_accounts a ON a.id = m.account_id
+        JOIN mail_folders f ON f.id = m.folder_id
+        WHERE m.account_id = ? AND m.folder_path = ?
+        ORDER BY COALESCE(m.date, '') DESC, m.uid DESC
+        LIMIT ?`
+      )
+      .all(accountId, folderPath, limit) as MessageRow[];
+
+    return rows.map((row) => toMessageSummary(toMessageDetail(row)));
   }
 
   searchMessages(query: string, limit: number): MailMessageSummary[] {
@@ -516,6 +853,7 @@ export class MailAccountStore {
           m.has_attachments,
           m.starred,
           m.unread,
+          b.body_html,
           b.body_text,
           a.display_name AS account_display_name,
           folders.name AS folder_name
@@ -543,12 +881,12 @@ export class MailAccountStore {
       return;
     }
 
-    const legacyState = persistedMailAccountStateSchema.parse(
+    const legacyState = legacyPersistedMailAccountStateSchema.parse(
       await readJsonFile(this.legacyAccountsPath)
     );
     runMailDatabaseTransaction(this.client, () => {
       for (const account of legacyState.accounts) {
-        this.insertPersistedAccount(account);
+        this.insertPersistedAccount(fromLegacyPersistedAccount(account));
       }
       this.setMeta(LEGACY_MIGRATION_META_KEY, "true");
     });
@@ -601,7 +939,9 @@ export class MailAccountStore {
   ): PersistedMailAccount | undefined {
     const account = this.client
       .prepare(
-        "SELECT id, display_name, email_address FROM mail_accounts WHERE id = ?"
+        `SELECT id, display_name, email_address, provider, incoming_auth
+         FROM mail_accounts
+         WHERE id = ?`
       )
       .get(accountId) as AccountRow | undefined;
 
@@ -613,15 +953,21 @@ export class MailAccountStore {
       displayName: account.display_name,
       emailAddress: account.email_address,
       id: account.id,
+      incomingAuth: account.incoming_auth,
       imap: this.getPersistedConnection(account.id, "imap"),
-      smtp: this.getPersistedConnection(account.id, "smtp"),
+      oauth: this.getPersistedOAuthCredentials(account.id),
+      provider: account.provider,
+      smtp: this.getPersistedConnection(account.id, "smtp", {
+        optional: true,
+      }),
     });
   }
 
   private getPersistedConnection(
     accountId: string,
-    protocol: "imap" | "smtp"
-  ): PersistedConnection {
+    protocol: "imap" | "smtp",
+    options: { optional?: boolean } = {}
+  ): PersistedConnection | undefined {
     const server = this.client
       .prepare(
         `SELECT host, port, secure, username
@@ -638,6 +984,10 @@ export class MailAccountStore {
       .get(accountId, protocol) as SecretRow | undefined;
 
     if (!(server && secret)) {
+      if (options.optional) {
+        return undefined;
+      }
+
       throw new Error(
         `Mail account ${accountId} is missing ${protocol.toUpperCase()} configuration.`
       );
@@ -652,8 +1002,44 @@ export class MailAccountStore {
     });
   }
 
-  private assertUniqueAccountIdentity(input: SaveMailAccountInput): void {
+  private getPersistedOAuthCredentials(
+    accountId: string
+  ): PersistedOAuthCredentials | undefined {
     const row = this.client
+      .prepare(
+        `SELECT encrypted_client_id, encrypted_refresh_token
+         FROM mail_account_oauth_credentials
+         WHERE account_id = ?`
+      )
+      .get(accountId) as OAuthCredentialsRow | undefined;
+
+    return row
+      ? persistedOAuthCredentialsSchema.parse({
+          encryptedClientId: row.encrypted_client_id,
+          encryptedRefreshToken: row.encrypted_refresh_token,
+        })
+      : undefined;
+  }
+
+  private assertUniqueAccountIdentity(input: {
+    emailAddress: string;
+    id?: string;
+    imap: Pick<SaveMailAccountInput["imap"], "host" | "username">;
+  }): void {
+    const row = this.findAccountIdentity(input);
+
+    if (row && row.id !== input.id) {
+      throw new Error(
+        `Mail account already exists for ${input.emailAddress} at ${input.imap.host}.`
+      );
+    }
+  }
+
+  private findAccountIdentity(input: {
+    emailAddress: string;
+    imap: Pick<SaveMailAccountInput["imap"], "host" | "username">;
+  }): { id: string } | undefined {
+    return this.client
       .prepare(
         `SELECT a.id
          FROM mail_accounts a
@@ -662,22 +1048,11 @@ export class MailAccountStore {
           AND s.protocol = 'imap'
           AND s.host = ?
           AND s.username = ?
-          AND (? IS NULL OR a.id != ?)
          LIMIT 1`
       )
-      .get(
-        input.emailAddress,
-        input.imap.host,
-        input.imap.username,
-        input.id ?? null,
-        input.id ?? null
-      ) as { id: string } | undefined;
-
-    if (row) {
-      throw new Error(
-        `Mail account already exists for ${input.emailAddress} at ${input.imap.host}.`
-      );
-    }
+      .get(input.emailAddress, input.imap.host, input.imap.username) as
+      | { id: string }
+      | undefined;
   }
 
   private insertPersistedAccount(account: PersistedMailAccount): void {
@@ -690,11 +1065,14 @@ export class MailAccountStore {
     this.client
       .prepare(
         `INSERT INTO mail_accounts
-          (id, schema_version, display_name, email_address, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?)
+          (id, schema_version, display_name, email_address, provider,
+           incoming_auth, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
           display_name = excluded.display_name,
           email_address = excluded.email_address,
+          provider = excluded.provider,
+          incoming_auth = excluded.incoming_auth,
           updated_at = excluded.updated_at`
       )
       .run(
@@ -702,12 +1080,24 @@ export class MailAccountStore {
         1,
         account.displayName,
         account.emailAddress,
+        account.provider,
+        account.incomingAuth,
         timestamp,
         timestamp
       );
 
     this.upsertPersistedConnection(account.id, "imap", account.imap);
-    this.upsertPersistedConnection(account.id, "smtp", account.smtp);
+    if (account.smtp) {
+      this.upsertPersistedConnection(account.id, "smtp", account.smtp);
+    } else {
+      this.deletePersistedConnection(account.id, "smtp");
+    }
+
+    if (account.oauth) {
+      this.upsertOAuthCredentials(account.id, account.oauth);
+    } else {
+      this.deleteOAuthCredentials(account.id);
+    }
   }
 
   private upsertPersistedConnection(
@@ -715,6 +1105,12 @@ export class MailAccountStore {
     protocol: "imap" | "smtp",
     connection: PersistedConnection
   ): void {
+    if (!connection.encryptedPassword) {
+      throw new Error(
+        `${protocol.toUpperCase()} password credential is required.`
+      );
+    }
+
     this.client
       .prepare(
         `INSERT INTO mail_account_servers
@@ -745,6 +1141,50 @@ export class MailAccountStore {
       .run(accountId, protocol, connection.encryptedPassword);
   }
 
+  private deletePersistedConnection(
+    accountId: string,
+    protocol: "imap" | "smtp"
+  ): void {
+    this.client
+      .prepare(
+        "DELETE FROM mail_account_secrets WHERE account_id = ? AND protocol = ?"
+      )
+      .run(accountId, protocol);
+    this.client
+      .prepare(
+        "DELETE FROM mail_account_servers WHERE account_id = ? AND protocol = ?"
+      )
+      .run(accountId, protocol);
+  }
+
+  private upsertOAuthCredentials(
+    accountId: string,
+    credentials: PersistedOAuthCredentials
+  ): void {
+    this.client
+      .prepare(
+        `INSERT INTO mail_account_oauth_credentials
+          (account_id, encrypted_client_id, encrypted_refresh_token)
+         VALUES (?, ?, ?)
+         ON CONFLICT(account_id) DO UPDATE SET
+          encrypted_client_id = excluded.encrypted_client_id,
+          encrypted_refresh_token = excluded.encrypted_refresh_token`
+      )
+      .run(
+        accountId,
+        credentials.encryptedClientId,
+        credentials.encryptedRefreshToken
+      );
+  }
+
+  private deleteOAuthCredentials(accountId: string): void {
+    this.client
+      .prepare(
+        "DELETE FROM mail_account_oauth_credentials WHERE account_id = ?"
+      )
+      .run(accountId);
+  }
+
   private buildPersistedAccount(
     input: SaveMailAccountInput,
     existing?: PersistedMailAccount
@@ -753,18 +1193,44 @@ export class MailAccountStore {
       displayName: input.displayName,
       emailAddress: input.emailAddress,
       id: input.id ?? crypto.randomUUID(),
+      incomingAuth: input.incomingAuth ?? existing?.incomingAuth ?? "password",
       imap: toPersistedConnection({
         codec: this.codec,
         existing: existing?.imap,
         input: input.imap,
         protocol: "IMAP",
       }),
-      smtp: toPersistedConnection({
-        codec: this.codec,
-        existing: existing?.smtp,
-        input: input.smtp,
-        protocol: "SMTP",
-      }),
+      oauth: existing?.oauth,
+      provider: input.provider ?? existing?.provider ?? "custom",
+      smtp: input.smtp
+        ? toPersistedConnection({
+            codec: this.codec,
+            existing: existing?.smtp,
+            input: input.smtp,
+            protocol: "SMTP",
+          })
+        : undefined,
+    });
+  }
+
+  private buildPersistedHotmailAccount(
+    candidate: HotmailImportCandidate,
+    existingId?: string
+  ): PersistedMailAccount {
+    return persistedMailAccountSchema.parse({
+      displayName: candidate.displayName,
+      emailAddress: candidate.emailAddress,
+      id: existingId ?? crypto.randomUUID(),
+      imap: {
+        ...toHotmailImapInput(candidate),
+        encryptedPassword: this.codec.encrypt(candidate.password),
+      },
+      incomingAuth: "xoauth2",
+      oauth: {
+        encryptedClientId: this.codec.encrypt(candidate.clientId),
+        encryptedRefreshToken: this.codec.encrypt(candidate.refreshToken),
+      },
+      provider: "hotmail",
     });
   }
 
@@ -801,6 +1267,7 @@ export class MailAccountStore {
       this.getFolderByPathOrUndefined(accountId, folderPath) ??
       this.upsertFolder(accountId, {
         accountId,
+        hasSynced: false,
         name: folderPath,
         path: folderPath,
         totalCount: 0,
@@ -830,6 +1297,63 @@ export class MailAccountStore {
       .get(accountId, folderPath) as FolderRow | undefined;
   }
 
+  private getMessageCacheLocation(
+    messageId: string
+  ): MessageCacheLocationRow | undefined {
+    return this.client
+      .prepare(
+        `SELECT account_id, folder_id, folder_path, unread
+         FROM mail_messages
+         WHERE id = ?`
+      )
+      .get(messageId) as MessageCacheLocationRow | undefined;
+  }
+
+  private deleteCachedMessageRow(messageId: string): void {
+    this.client
+      .prepare("DELETE FROM mail_search_fts WHERE message_id = ?")
+      .run(messageId);
+    this.client
+      .prepare("DELETE FROM mail_search_documents WHERE message_id = ?")
+      .run(messageId);
+    this.client
+      .prepare("DELETE FROM mail_message_bodies WHERE message_id = ?")
+      .run(messageId);
+    this.client
+      .prepare("DELETE FROM mail_messages WHERE id = ?")
+      .run(messageId);
+  }
+
+  private decrementFolderCounts(folderId: string, wasUnread: boolean): void {
+    this.client
+      .prepare(
+        `UPDATE mail_folders
+         SET total_count = CASE
+          WHEN total_count > 0 THEN total_count - 1
+          ELSE 0
+         END,
+         unread_count = CASE
+          WHEN ? AND unread_count > 0 THEN unread_count - 1
+          ELSE unread_count
+         END,
+         updated_at = ?
+         WHERE id = ?`
+      )
+      .run(wasUnread ? 1 : 0, nowIso(), folderId);
+  }
+
+  private incrementFolderCounts(folderId: string, wasUnread: boolean): void {
+    this.client
+      .prepare(
+        `UPDATE mail_folders
+         SET total_count = total_count + 1,
+          unread_count = unread_count + ?,
+          updated_at = ?
+         WHERE id = ?`
+      )
+      .run(wasUnread ? 1 : 0, nowIso(), folderId);
+  }
+
   private resetFolderCache(folderId: string): void {
     this.client
       .prepare("DELETE FROM mail_search_fts WHERE folder_id = ?")
@@ -843,6 +1367,7 @@ export class MailAccountStore {
     const fromText = formatAddressList(message.from);
     const toText = formatAddressList(message.to);
     const bodyText = message.bodyText;
+    const bodyHtml = message.bodyHtml ?? null;
     const searchText = buildMailSearchText([
       message.subject,
       fromText,
@@ -893,11 +1418,13 @@ export class MailAccountStore {
 
     this.client
       .prepare(
-        `INSERT INTO mail_message_bodies (message_id, body_text)
-         VALUES (?, ?)
-         ON CONFLICT(message_id) DO UPDATE SET body_text = excluded.body_text`
+        `INSERT INTO mail_message_bodies (message_id, body_text, body_html)
+         VALUES (?, ?, ?)
+         ON CONFLICT(message_id) DO UPDATE SET
+          body_text = excluded.body_text,
+          body_html = excluded.body_html`
       )
-      .run(message.id, bodyText);
+      .run(message.id, bodyText, bodyHtml);
 
     this.client
       .prepare(

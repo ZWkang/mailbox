@@ -2,16 +2,48 @@ import type { TFunction } from "i18next";
 import type { MailFolder } from "@/ipc/mail/schemas";
 import type { AddressList } from "./types";
 
+const TRASH_FOLDER_PATHS = new Set(["deleted", "deleted items", "trash"]);
+
 export function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export function getFolderLabel(folder: MailFolder, t: TFunction): string {
-  const specialUse = folder.specialUse?.toLowerCase();
+function normalizeFolderName(value: string): string {
+  return value.trim().toLowerCase();
+}
 
-  if (specialUse === "\\inbox" || folder.path.toLowerCase() === "inbox") {
+function isInboxFolder(folder: MailFolder): boolean {
+  return (
+    folder.specialUse?.toLowerCase() === "\\inbox" ||
+    normalizeFolderName(folder.path) === "inbox"
+  );
+}
+
+function isTrashFolder(folder: MailFolder): boolean {
+  return (
+    folder.specialUse?.toLowerCase() === "\\trash" ||
+    isTrashFolderPath(folder.path)
+  );
+}
+
+export function isVisibleMailboxFolder(folder: MailFolder): boolean {
+  return isInboxFolder(folder) || isTrashFolder(folder);
+}
+
+export function isTrashMailboxFolder(folder: MailFolder): boolean {
+  return isTrashFolder(folder);
+}
+
+export function isTrashFolderPath(folderPath: string): boolean {
+  return TRASH_FOLDER_PATHS.has(normalizeFolderName(folderPath));
+}
+
+export function getFolderLabel(folder: MailFolder, t: TFunction): string {
+  if (isInboxFolder(folder)) {
     return t("mailbox.folders.inbox");
   }
+  const specialUse = folder.specialUse?.toLowerCase();
+
   if (specialUse === "\\sent") {
     return t("mailbox.folders.sent");
   }
@@ -21,7 +53,7 @@ export function getFolderLabel(folder: MailFolder, t: TFunction): string {
   if (specialUse === "\\archive") {
     return t("mailbox.folders.archive");
   }
-  if (specialUse === "\\trash") {
+  if (isTrashFolder(folder)) {
     return t("mailbox.folders.trash");
   }
 

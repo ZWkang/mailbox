@@ -1,5 +1,10 @@
 import type { MailAccount } from "@/ipc/mail/schemas";
 
+export interface AccountImportDraft {
+  delimiter: string;
+  text: string;
+}
+
 export interface AccountFormDraft {
   displayName: string;
   emailAddress: string;

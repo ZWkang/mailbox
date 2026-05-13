@@ -21,6 +21,11 @@ export type ReaderMode =
   | { messageId?: string; type: "message" }
   | { type: "compose" };
 
+export interface MessagePendingAction {
+  messageId: string;
+  type: "delete" | "moveToInbox" | "moveToTrash";
+}
+
 export type SendState =
   | { status: "idle" }
   | { status: "sending" }

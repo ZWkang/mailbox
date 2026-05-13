@@ -1,151 +1,86 @@
 import { useCallback, useEffect, useState } from "react";
-import { useForm, useWatch } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import {
   deleteMailAccount,
+  importHotmailAccounts,
   listMailAccounts,
-  saveMailAccount,
-  testMailAccountConnection,
 } from "@/actions/mail";
-import type { MailAccount, SaveMailAccountInput } from "@/ipc/mail/schemas";
-import {
-  cloneEmptyDraft,
-  getErrorMessage,
-  parseJsonDraft,
-  parseJsonInput,
-  toDraft,
-  toJsonText,
-  toValidatedSaveInput,
-} from "./account-form-model";
+import type { MailAccount } from "@/ipc/mail/schemas";
+import { getErrorMessage } from "./account-form-model";
 import { MailAccountSettings } from "./mail-account-settings";
 import { SettingsOverview } from "./settings-overview";
 import { SettingsSidebar } from "./settings-sidebar";
 import type {
-  AccountFormDraft,
-  AccountFormMode,
+  AccountImportDraft,
   AccountState,
   FeedbackState,
   SettingsSection,
 } from "./types";
 
+const EMPTY_IMPORT_DRAFT: AccountImportDraft = {
+  delimiter: "----",
+  text: "",
+};
+
 export function SettingsPage() {
   const { t } = useTranslation();
-  const accountForm = useForm<AccountFormDraft>({
-    defaultValues: cloneEmptyDraft(),
-  });
-  const draft = useWatch({
-    control: accountForm.control,
-  }) as AccountFormDraft;
   const [selectedSection, setSelectedSection] =
     useState<SettingsSection>("general");
   const [accountState, setAccountState] = useState<AccountState>({
     status: "idle",
   });
   const [feedback, setFeedback] = useState<FeedbackState>({ status: "idle" });
-  const [formMode, setFormMode] = useState<AccountFormMode>("form");
-  const [jsonText, setJsonText] = useState(() => toJsonText(cloneEmptyDraft()));
+  const [importDraft, setImportDraft] =
+    useState<AccountImportDraft>(EMPTY_IMPORT_DRAFT);
+  const [selectedAccountId, setSelectedAccountId] = useState<string>();
 
-  const loadAccounts = useCallback(
-    async (selectedAccount?: MailAccount) => {
-      setAccountState({ status: "loading" });
-      try {
-        const accounts = await listMailAccounts();
-        setAccountState({ data: accounts, status: "success" });
-        const currentDraft = accountForm.getValues();
-        let nextDraft = cloneEmptyDraft();
-
-        if (selectedAccount) {
-          nextDraft = toDraft(selectedAccount);
-        } else if (
-          currentDraft.id &&
-          accounts.some((account) => account.id === currentDraft.id)
+  const loadAccounts = useCallback(async (selectedAccount?: MailAccount) => {
+    setAccountState({ status: "loading" });
+    try {
+      const accounts = await listMailAccounts();
+      setAccountState({ data: accounts, status: "success" });
+      setSelectedAccountId((current) => {
+        if (
+          selectedAccount &&
+          accounts.some((account) => account.id === selectedAccount.id)
         ) {
-          nextDraft = currentDraft;
-        } else if (accounts[0]) {
-          nextDraft = toDraft(accounts[0]);
+          return selectedAccount.id;
         }
 
-        accountForm.reset(nextDraft);
-      } catch (error) {
-        setAccountState({
-          error: getErrorMessage(error),
-          status: "error",
-        });
-      }
-    },
-    [accountForm]
-  );
+        if (current && accounts.some((account) => account.id === current)) {
+          return current;
+        }
+
+        return accounts[0]?.id;
+      });
+    } catch (error) {
+      setAccountState({
+        error: getErrorMessage(error),
+        status: "error",
+      });
+    }
+  }, []);
 
   useEffect(() => {
     loadAccounts();
   }, [loadAccounts]);
 
-  useEffect(() => {
-    if (formMode === "form") {
-      setJsonText(toJsonText(draft));
-    }
-  }, [draft, formMode]);
-
-  function getCurrentInput(formDraft?: AccountFormDraft): SaveMailAccountInput {
-    return formMode === "json"
-      ? parseJsonInput(jsonText)
-      : toValidatedSaveInput(formDraft ?? accountForm.getValues());
-  }
-
-  function changeFormMode(nextMode: AccountFormMode) {
-    if (nextMode === formMode) {
-      return;
-    }
-
-    if (nextMode === "form") {
-      try {
-        accountForm.reset(parseJsonDraft(jsonText));
-      } catch (error) {
-        setFeedback({
-          error: getErrorMessage(error),
-          status: "error",
-        });
-        return;
-      }
-    } else {
-      setJsonText(toJsonText(accountForm.getValues()));
-    }
-
-    setFeedback({ status: "idle" });
-    setFormMode(nextMode);
-  }
-
-  async function submit(formDraft?: AccountFormDraft) {
+  async function importAccounts() {
     setFeedback({
-      label: t("settings.mailAccounts.saving"),
+      label: t("settings.mailAccounts.importing"),
       status: "loading",
     });
     try {
-      const saved = await saveMailAccount(getCurrentInput(formDraft));
+      const imported = await importHotmailAccounts(importDraft);
+      const selected = imported.at(-1);
       setFeedback({
-        message: t("settings.mailAccounts.saved"),
+        message: t("settings.mailAccounts.imported", {
+          count: imported.length,
+        }),
         status: "success",
       });
-      await loadAccounts(saved);
-    } catch (error) {
-      setFeedback({
-        error: getErrorMessage(error),
-        status: "error",
-      });
-    }
-  }
-
-  async function testConnection(formDraft?: AccountFormDraft) {
-    setFeedback({
-      label: t("settings.mailAccounts.testing"),
-      status: "loading",
-    });
-    try {
-      await testMailAccountConnection(getCurrentInput(formDraft));
-      setFeedback({
-        message: t("settings.mailAccounts.testPassed"),
-        status: "success",
-      });
+      setImportDraft((current) => ({ ...current, text: "" }));
+      await loadAccounts(selected);
     } catch (error) {
       setFeedback({
         error: getErrorMessage(error),
@@ -155,7 +90,7 @@ export function SettingsPage() {
   }
 
   async function deleteSelectedAccount() {
-    if (!draft.id) {
+    if (!selectedAccountId) {
       return;
     }
 
@@ -164,8 +99,7 @@ export function SettingsPage() {
       status: "loading",
     });
     try {
-      await deleteMailAccount({ accountId: draft.id });
-      accountForm.reset(cloneEmptyDraft());
+      await deleteMailAccount({ accountId: selectedAccountId });
       setFeedback({
         message: t("settings.mailAccounts.deleted"),
         status: "success",
@@ -213,26 +147,20 @@ export function SettingsPage() {
             <MailAccountSettings
               accountState={accountState}
               accounts={accounts}
-              draft={draft}
               feedback={feedback}
-              form={accountForm}
-              formMode={formMode}
-              jsonText={jsonText}
+              importDraft={importDraft}
               onCreate={() => {
-                accountForm.reset(cloneEmptyDraft());
-                setFormMode("form");
+                setImportDraft(EMPTY_IMPORT_DRAFT);
                 setFeedback({ status: "idle" });
               }}
               onDelete={deleteSelectedAccount}
-              onJsonTextChange={setJsonText}
-              onModeChange={changeFormMode}
+              onImport={importAccounts}
+              onImportDraftChange={setImportDraft}
               onSelect={(account) => {
-                accountForm.reset(toDraft(account));
-                setFormMode("form");
+                setSelectedAccountId(account.id);
                 setFeedback({ status: "idle" });
               }}
-              onSubmit={submit}
-              onTest={testConnection}
+              selectedAccountId={selectedAccountId}
             />
           )}
         </div>

@@ -1,5 +1,9 @@
 import { z } from "zod";
 
+export const mailProviderSchema = z.enum(["custom", "hotmail"]);
+
+export const mailIncomingAuthSchema = z.enum(["password", "xoauth2"]);
+
 export const mailConnectionSettingsSchema = z.object({
   host: z.string().min(1),
   port: z.number().int().min(1),
@@ -14,19 +18,28 @@ export const mailConnectionInputSchema = mailConnectionSettingsSchema.extend({
 export const mailAccountSchema = z.object({
   displayName: z.string(),
   emailAddress: z.email(),
-  hasImapPassword: z.boolean(),
-  hasSmtpPassword: z.boolean(),
+  hasOAuthRefreshCredential: z.boolean(),
+  hasPasswordCredential: z.boolean(),
   id: z.string(),
+  incomingAuth: mailIncomingAuthSchema,
   imap: mailConnectionSettingsSchema,
-  smtp: mailConnectionSettingsSchema,
+  provider: mailProviderSchema,
+  smtp: mailConnectionSettingsSchema.optional(),
 });
 
 export const saveMailAccountInputSchema = z.object({
   displayName: z.string().min(1),
   emailAddress: z.email(),
   id: z.string().optional(),
+  incomingAuth: mailIncomingAuthSchema.optional(),
   imap: mailConnectionInputSchema,
-  smtp: mailConnectionInputSchema,
+  provider: mailProviderSchema.optional(),
+  smtp: mailConnectionInputSchema.optional(),
+});
+
+export const importHotmailAccountsInputSchema = z.object({
+  delimiter: z.string().min(1),
+  text: z.string().min(1),
 });
 
 export const deleteMailAccountInputSchema = z.object({
@@ -43,9 +56,6 @@ export const testMailAccountConnectionOutputSchema = z.object({
   imap: z.object({
     status: z.literal("connected"),
   }),
-  smtp: z.object({
-    status: z.literal("connected"),
-  }),
 });
 
 export const listMailFoldersInputSchema = z.object({
@@ -54,6 +64,7 @@ export const listMailFoldersInputSchema = z.object({
 
 export const mailFolderSchema = z.object({
   accountId: z.string(),
+  hasSynced: z.boolean(),
   name: z.string(),
   path: z.string(),
   specialUse: z.string().optional(),
@@ -67,6 +78,8 @@ export const syncMailFolderInputSchema = z.object({
   limit: z.number().int().min(1),
 });
 
+export const listCachedMailMessagesInputSchema = syncMailFolderInputSchema;
+
 export const searchMailMessagesInputSchema = z.object({
   limit: z.number().int().min(1),
   query: z.string().min(1),
@@ -79,9 +92,12 @@ export const mailAddressSchema = z.object({
 
 export const mailAttachmentSchema = z.object({
   contentDisposition: z.string().optional(),
+  contentId: z.string().optional(),
   contentType: z.string().optional(),
+  filePath: z.string().optional(),
   id: z.string(),
   name: z.string().optional(),
+  related: z.boolean().optional(),
   size: z.number().int().nonnegative(),
 });
 
@@ -106,12 +122,54 @@ export const mailMessageSummarySchema = z.object({
 });
 
 export const mailMessageDetailSchema = mailMessageSummarySchema.extend({
+  bodyHtml: z.string().optional(),
   bodyText: z.string(),
 });
 
 export const getMailMessageInputSchema = z.object({
   messageId: z.string().min(1),
 });
+
+export const deleteMailMessageInputSchema = getMailMessageInputSchema;
+
+export const deleteMailMessageOutputSchema = z.object({
+  accountId: z.string().min(1),
+  messageId: z.string().min(1),
+  sourceFolderPath: z.string().min(1),
+  wasUnread: z.boolean(),
+});
+
+export const markMailMessageReadInputSchema = getMailMessageInputSchema;
+
+export const moveMailMessageToTrashInputSchema = getMailMessageInputSchema;
+
+export const moveMailMessageToTrashOutputSchema =
+  deleteMailMessageOutputSchema.extend({
+    destinationFolderPath: z.string().min(1),
+  });
+
+export const moveMailMessageToInboxInputSchema = getMailMessageInputSchema;
+
+export const moveMailMessageToInboxOutputSchema =
+  moveMailMessageToTrashOutputSchema;
+
+export const downloadMailAttachmentInputSchema = z.object({
+  attachmentId: z.string().min(1),
+  messageId: z.string().min(1),
+});
+
+export const downloadMailAttachmentOutputSchema = z.discriminatedUnion(
+  "status",
+  [
+    z.object({
+      status: z.literal("cancelled"),
+    }),
+    z.object({
+      filePath: z.string().min(1),
+      status: z.literal("saved"),
+    }),
+  ]
+);
 
 export const sendMailMessageInputSchema = z.object({
   accountId: z.string().min(1),
@@ -151,6 +209,24 @@ export type DeleteMailAccountInput = z.infer<
 export type DeleteMailAccountOutput = z.infer<
   typeof deleteMailAccountOutputSchema
 >;
+export type DeleteMailMessageInput = z.infer<
+  typeof deleteMailMessageInputSchema
+>;
+export type DeleteMailMessageOutput = z.infer<
+  typeof deleteMailMessageOutputSchema
+>;
+export type DownloadMailAttachmentInput = z.infer<
+  typeof downloadMailAttachmentInputSchema
+>;
+export type DownloadMailAttachmentOutput = z.infer<
+  typeof downloadMailAttachmentOutputSchema
+>;
+export type ImportHotmailAccountsInput = z.infer<
+  typeof importHotmailAccountsInputSchema
+>;
+export type ListCachedMailMessagesInput = z.infer<
+  typeof listCachedMailMessagesInputSchema
+>;
 export type ListMailFoldersInput = z.infer<typeof listMailFoldersInputSchema>;
 export type MailAccount = z.infer<typeof mailAccountSchema>;
 export type MailAddress = z.infer<typeof mailAddressSchema>;
@@ -160,8 +236,25 @@ export type MailConnectionSettings = z.infer<
   typeof mailConnectionSettingsSchema
 >;
 export type MailFolder = z.infer<typeof mailFolderSchema>;
+export type MailIncomingAuth = z.infer<typeof mailIncomingAuthSchema>;
 export type MailMessageDetail = z.infer<typeof mailMessageDetailSchema>;
 export type MailMessageSummary = z.infer<typeof mailMessageSummarySchema>;
+export type MarkMailMessageReadInput = z.infer<
+  typeof markMailMessageReadInputSchema
+>;
+export type MailProvider = z.infer<typeof mailProviderSchema>;
+export type MoveMailMessageToTrashInput = z.infer<
+  typeof moveMailMessageToTrashInputSchema
+>;
+export type MoveMailMessageToTrashOutput = z.infer<
+  typeof moveMailMessageToTrashOutputSchema
+>;
+export type MoveMailMessageToInboxInput = z.infer<
+  typeof moveMailMessageToInboxInputSchema
+>;
+export type MoveMailMessageToInboxOutput = z.infer<
+  typeof moveMailMessageToInboxOutputSchema
+>;
 export type SaveMailAccountInput = z.infer<typeof saveMailAccountInputSchema>;
 export type SearchMailMessagesInput = z.infer<
   typeof searchMailMessagesInputSchema

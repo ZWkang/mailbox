@@ -24,6 +24,14 @@ export const mailAccounts = sqliteTable(
     displayName: text("display_name").notNull(),
     emailAddress: text("email_address").notNull(),
     id: text("id").primaryKey(),
+    incomingAuth: text("incoming_auth", {
+      enum: ["password", "xoauth2"],
+    })
+      .notNull()
+      .default("password"),
+    provider: text("provider", { enum: ["custom", "hotmail"] })
+      .notNull()
+      .default("custom"),
     schemaVersion: integer("schema_version").notNull().default(1),
     updatedAt: text("updated_at").notNull(),
   },
@@ -70,6 +78,17 @@ export const mailAccountSecrets = sqliteTable(
       name: "mail_account_secrets_pk",
     }),
   ]
+);
+
+export const mailAccountOauthCredentials = sqliteTable(
+  "mail_account_oauth_credentials",
+  {
+    accountId: text("account_id")
+      .primaryKey()
+      .references(() => mailAccounts.id, { onDelete: "cascade" }),
+    encryptedClientId: text("encrypted_client_id").notNull(),
+    encryptedRefreshToken: text("encrypted_refresh_token").notNull(),
+  }
 );
 
 export const mailFolders = sqliteTable(
@@ -135,6 +154,7 @@ export const mailMessages = sqliteTable(
 );
 
 export const mailMessageBodies = sqliteTable("mail_message_bodies", {
+  bodyHtml: text("body_html"),
   bodyText: text("body_text").notNull(),
   messageId: text("message_id")
     .primaryKey()

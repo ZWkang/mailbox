@@ -4,12 +4,13 @@
 
 This project is a desktop email client built with Electron Forge + Vite + React. Bun and `bun.lock` are authoritative.
 
-Product work should be judged against email-client workflows: mailbox navigation, message reading, search, compose, account/sync state, and dense keyboard-friendly desktop interactions.
+Product work should be judged against email-client workflows: mailbox navigation, message reading, local search, account/sync state, and dense keyboard-friendly desktop interactions. The current product phase is a receiving client; compose and send workflows are future design space unless the user explicitly reopens them.
 
-Protocol work should assume IMAP + SMTP:
+Protocol work should assume receiving-first mail access:
 
 - IMAP owns receiving mail, folder/label state, sync, message listing, and message reads.
-- SMTP owns sending mail.
+- Provider authentication may be required for IMAP access, such as OAuth2/XOAUTH2 for Hotmail/Outlook.com.
+- SMTP and send workflows are deferred until the sending product model is designed.
 - Do not introduce Exchange/EWS, Gmail API, Graph API, or a custom backend mail protocol unless the user explicitly changes the product direction.
 
 ```text
@@ -74,7 +75,7 @@ Electron host behavior lives behind `src/main/host/` and is wired from `src/main
 - `settings-store.ts` persists host settings to `app.getPath("userData")/host-settings.json`. The settings file currently owns `proxy`, `notifications`, and `power`; Settings UI should use the typed IPC/action layer instead of reading or writing this file directly.
 - `mail-database.ts` opens `app.getPath("userData")/mailbox.sqlite` through Electron/Node `node:sqlite`, applies explicit SQLite migrations, and keeps database access in the main process.
 - `mail-account-store.ts` persists mail account settings, encrypted account secrets, folder metadata, cached message bodies, sync state, and FTS search rows in SQLite. Legacy `mail-accounts.json` is only a one-time migration source; passwords are encrypted through Electron `safeStorage` and are never returned to renderer IPC outputs.
-- `mail-protocol.ts` owns operation-scoped IMAP and SMTP access. Renderer code reaches it only through `src/ipc/mail/` and `src/actions/mail.ts`.
+- `mail-protocol.ts` owns operation-scoped mail protocol access. The current phase prioritizes IMAP receiving; SMTP code may exist from earlier slices but must not block receiving-only account onboarding. Renderer code reaches it only through `src/ipc/mail/` and `src/actions/mail.ts`.
 - `logger.ts` writes JSON-lines main-process logs under `userData/logs/` and scrubs secrets/home paths. Runtime observability remains available through `src/ipc/observability/`.
 - `network-proxy.ts`, `notifications.ts`, `power-manager.ts`, `deep-link.ts`, and `thumbnail-protocol.ts` are main-process adapters. Renderer code only reaches them through `src/ipc/*` and `src/actions/*`.
 

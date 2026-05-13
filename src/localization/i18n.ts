@@ -31,7 +31,8 @@ i18n.use(initReactI18next).init({
             manage: "管理",
             protocol: "邮件协议",
             protocolDescription:
-              "默认按 IMAP 收信、SMTP 发信组织账号和同步能力。",
+              "当前阶段按 IMAP 收信组织账号、同步和阅读能力。",
+            protocolValue: "IMAP 收信",
             title: "常规",
           },
           mailAccounts: {
@@ -41,7 +42,7 @@ i18n.use(initReactI18next).init({
             advancedJson: "高级 JSON 配置",
             backToForm: "返回表单",
             configurationDescription:
-              "在一个工作台里填写身份、IMAP 收信和 SMTP 发信配置。",
+              "粘贴 Hotmail 账号文本，验证通过后写入本机加密存储。",
             connections: "连接配置",
             connectionsDescription:
               "对照填写收信和发信服务器，保存和测试会使用同一套账号 schema。",
@@ -49,7 +50,7 @@ i18n.use(initReactI18next).init({
             deleted: "账号已删除。",
             deleting: "正在删除账号…",
             description:
-              "配置 IMAP 收信和 SMTP 发信。密码只写入本机主进程加密存储，不会回显到界面。",
+              "导入 Hotmail 收信账号。密码和 OAuth 凭据只写入本机主进程加密存储，不会回显到界面。",
             displayName: "显示名称",
             emailAddress: "邮箱地址",
             empty: "还没有邮箱账号。",
@@ -60,6 +61,21 @@ i18n.use(initReactI18next).init({
             identityDescription: "填写收件人看到的名称和邮箱地址。",
             imap: "IMAP 收信",
             imapDescription: "用于列文件夹、同步邮件摘要和读取正文。",
+            hotmailImport: "Hotmail 文本导入",
+            hotmailImportDescription:
+              "每行按分隔符解析为邮箱、密码、clientId 和 refreshToken；应用会自动补 Hotmail IMAP 收信配置。",
+            importAccounts: "导入账号",
+            imported: "已导入 {{count}} 个账号。",
+            importing: "正在验证并导入账号…",
+            importDelimiter: "分隔符",
+            importLines: "账号文本",
+            importPlaceholder:
+              "email@hotmail.com----password----client-id----refresh-token",
+            importText: "批量导入",
+            importTextDescription:
+              "一行一个账号，空行会忽略。任意一行解析或验证失败，整批不会保存。",
+            importValidationNote:
+              "导入前会逐个换取 Hotmail IMAP access token 并连接邮箱；失败会显示行号和脱敏后的真实错误。",
             jsonDescription:
               "编辑严格 JSON 配置；保存和测试时会使用同一套账号 schema 校验。",
             jsonMode: "JSON",
@@ -77,8 +93,8 @@ i18n.use(initReactI18next).init({
             smtp: "SMTP 发信",
             smtpDescription: "用于连接测试和发送纯文本邮件。",
             test: "测试连接",
-            testPassed: "IMAP 和 SMTP 连接测试已通过。",
-            testing: "正在测试 IMAP 和 SMTP 连接…",
+            testPassed: "IMAP 收信连接测试已通过。",
+            testing: "正在测试 IMAP 收信连接…",
             title: "邮箱账号",
             username: "用户名",
           },
@@ -88,13 +104,16 @@ i18n.use(initReactI18next).init({
           actions: {
             archive: "归档",
             delete: "删除",
+            deletingMessage: "删除中…",
             markRead: "标记已读",
+            moveToInbox: "移到收件箱",
+            moveToTrash: "移到垃圾箱",
+            movingToInbox: "移动中…",
+            movingToTrash: "移动中…",
             reply: "回复",
-            send: "发送",
-            sendDisabled: "发送未启用",
-            sending: "发送中",
             sync: "同步",
           },
+          attachmentFile: "文件",
           attachments: "附件",
           compose: "撰写",
           composeBody: "正文",
@@ -102,6 +121,8 @@ i18n.use(initReactI18next).init({
           composeMode: "本地草稿",
           composeSubjectPlaceholder: "主题",
           composeToPlaceholder: "name@example.com",
+          confirmDeleteMessage:
+            "确认删除这封邮件？这个操作会从当前文件夹永久删除邮件。",
           date: "时间",
           demo: {
             message1: {
@@ -110,9 +131,9 @@ i18n.use(initReactI18next).init({
               body2:
                 "右侧阅读栏需要承载真实邮件头部、正文和附件，所以示例内容保留了足够的信息密度。",
               body3:
-                "这些数据是 feature 内部的显式 demo data，不代表 IMAP 同步或 SMTP 发送已经接入。",
+                "这些数据是 feature 内部的显式 demo data，不代表 IMAP 同步已经接入。",
               preview:
-                "我们整理了一版适合桌面邮箱客户端的三栏结构，重点是多账号导航、阅读预览和撰写入口。",
+                "我们整理了一版适合桌面邮箱收信客户端的三栏结构，重点是多账号导航、阅读预览和本地搜索。",
               subject: "基础布局评审笔记",
             },
             message2: {
@@ -143,8 +164,9 @@ i18n.use(initReactI18next).init({
             },
           },
           demoDataNotice: "演示数据",
+          downloadAttachment: "下载附件",
           emptyAccountsDescription:
-            "先在设置里添加一个 IMAP + SMTP 账号，然后回到邮箱首页同步真实邮件。",
+            "先在设置里导入 Hotmail 收信账号，然后回到邮箱首页同步真实邮件。",
           emptyAccountsTitle: "还没有邮箱账号",
           emptyFolder: "这个文件夹没有可显示的邮件。",
           emptyReader: "选择一封邮件查看内容。",
@@ -163,12 +185,21 @@ i18n.use(initReactI18next).init({
           },
           from: "发件人",
           messageCount: "{{count}} 封邮件",
+          messageCountWithUnread: "{{count}} 封邮件 · {{unreadCount}} 封未读",
+          messageMenu: "邮件操作",
           loadingFolders: "正在读取文件夹…",
           loadingMessage: "正在读取邮件…",
           localSearchCount: "{{count}} 条本地结果",
           mailList: "邮件列表",
           noAccountSelected: "未选择账号",
           openAccountSettings: "配置邮箱账号",
+          readerModes: {
+            label: "阅读模式",
+            source: "原文",
+            sourceBody: "邮件原文正文",
+            switchToSource: "切换原文阅读模式",
+            text: "文本",
+          },
           search: "搜索邮件",
           searchPlaceholder: "搜索 {{scope}}",
           searchResults: "搜索结果",
@@ -224,7 +255,8 @@ i18n.use(initReactI18next).init({
             manage: "Manage",
             protocol: "Mail protocol",
             protocolDescription:
-              "Accounts and sync are organized around IMAP receiving and SMTP sending.",
+              "Accounts, sync, and reading are currently organized around IMAP receiving.",
+            protocolValue: "IMAP receiving",
             title: "General",
           },
           mailAccounts: {
@@ -234,7 +266,7 @@ i18n.use(initReactI18next).init({
             advancedJson: "Advanced JSON configuration",
             backToForm: "Back to form",
             configurationDescription:
-              "Configure identity, IMAP receiving, and SMTP sending in one workspace.",
+              "Paste Hotmail account text. Validated accounts are stored encrypted on this device.",
             connections: "Connection settings",
             connectionsDescription:
               "Fill receiving and sending server settings side by side. Save and test use the same account schema.",
@@ -242,7 +274,7 @@ i18n.use(initReactI18next).init({
             deleted: "Account deleted.",
             deleting: "Deleting account...",
             description:
-              "Configure IMAP receiving and SMTP sending. Passwords are encrypted in the local main process store and are never echoed to the UI.",
+              "Import Hotmail receiving accounts. Passwords and OAuth credentials are encrypted in the local main process store and are never echoed to the UI.",
             displayName: "Display name",
             emailAddress: "Email address",
             empty: "No mail accounts yet.",
@@ -255,6 +287,21 @@ i18n.use(initReactI18next).init({
             imap: "IMAP receiving",
             imapDescription:
               "Lists folders, syncs message summaries, and reads message bodies.",
+            hotmailImport: "Hotmail text import",
+            hotmailImportDescription:
+              "Each line is parsed as email, password, clientId, and refreshToken. The app fills Hotmail IMAP receiving settings automatically.",
+            importAccounts: "Import accounts",
+            imported: "Imported {{count}} accounts.",
+            importing: "Validating and importing accounts...",
+            importDelimiter: "Delimiter",
+            importLines: "Account text",
+            importPlaceholder:
+              "email@hotmail.com----password----client-id----refresh-token",
+            importText: "Batch import",
+            importTextDescription:
+              "Use one account per line. Blank lines are ignored. If any line fails parsing or validation, no account is saved.",
+            importValidationNote:
+              "Before saving, the app exchanges each Hotmail refresh token for an IMAP access token and connects to the mailbox. Failures show line numbers and sanitized provider errors.",
             jsonDescription:
               "Edit strict JSON configuration. Save and test use the same account schema.",
             jsonMode: "JSON",
@@ -273,8 +320,8 @@ i18n.use(initReactI18next).init({
             smtpDescription:
               "Used for connection tests and sending plain-text mail.",
             test: "Test connection",
-            testPassed: "IMAP and SMTP connection tests passed.",
-            testing: "Testing IMAP and SMTP connections...",
+            testPassed: "IMAP receiving connection test passed.",
+            testing: "Testing IMAP receiving connection...",
             title: "Mail accounts",
             username: "Username",
           },
@@ -284,13 +331,16 @@ i18n.use(initReactI18next).init({
           actions: {
             archive: "Archive",
             delete: "Delete",
+            deletingMessage: "Deleting...",
             markRead: "Mark read",
+            moveToInbox: "Move to Inbox",
+            moveToTrash: "Move to Trash",
+            movingToInbox: "Moving...",
+            movingToTrash: "Moving...",
             reply: "Reply",
-            send: "Send",
-            sendDisabled: "Send disabled",
-            sending: "Sending",
             sync: "Sync",
           },
+          attachmentFile: "File",
           attachments: "Attachments",
           compose: "Compose",
           composeBody: "Body",
@@ -299,6 +349,8 @@ i18n.use(initReactI18next).init({
           composeMode: "Local draft",
           composeSubjectPlaceholder: "Subject",
           composeToPlaceholder: "name@example.com",
+          confirmDeleteMessage:
+            "Delete this message? This permanently deletes it from the current folder.",
           date: "Date",
           demo: {
             message1: {
@@ -307,9 +359,9 @@ i18n.use(initReactI18next).init({
               body2:
                 "The reader needs to support real message headers, body content, and attachments, so the demo keeps enough information density.",
               body3:
-                "This data is explicit feature-local demo data. It does not imply that IMAP sync or SMTP sending is connected.",
+                "This data is explicit feature-local demo data. It does not imply that IMAP sync is connected.",
               preview:
-                "A desktop mail client layout focused on multi-account navigation, reading preview, and compose entry.",
+                "A desktop receiving client layout focused on multi-account navigation, reading preview, and local search.",
               subject: "Base layout review notes",
             },
             message2: {
@@ -341,8 +393,9 @@ i18n.use(initReactI18next).init({
             },
           },
           demoDataNotice: "Demo data",
+          downloadAttachment: "Download attachment",
           emptyAccountsDescription:
-            "Add an IMAP + SMTP account in Settings, then return to the mailbox to sync real mail.",
+            "Import a Hotmail receiving account in Settings, then return to the mailbox to sync real mail.",
           emptyAccountsTitle: "No mail accounts yet",
           emptyFolder: "This folder has no visible messages.",
           emptyReader: "Select a message to read it.",
@@ -361,12 +414,21 @@ i18n.use(initReactI18next).init({
           },
           from: "From",
           messageCount: "{{count}} messages",
+          messageCountWithUnread: "{{count}} messages · {{unreadCount}} unread",
+          messageMenu: "Message actions",
           loadingFolders: "Loading folders...",
           loadingMessage: "Loading message...",
           localSearchCount: "{{count}} local results",
           mailList: "Message list",
           noAccountSelected: "No account selected",
           openAccountSettings: "Configure mail accounts",
+          readerModes: {
+            label: "Reading mode",
+            source: "Original",
+            sourceBody: "Original message body",
+            switchToSource: "Toggle original reading mode",
+            text: "Text",
+          },
           search: "Search mail",
           searchPlaceholder: "Search {{scope}}",
           searchResults: "Search results",

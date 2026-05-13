@@ -8,74 +8,68 @@ import type {
 import { MailboxSidebar } from "./mailbox-sidebar";
 import { MessageListPanel } from "./message-list-panel";
 import { ReaderPanel } from "./reader-panel";
-import type {
-  ComposeDraftState,
-  LoadState,
-  ReaderMode,
-  SendState,
-} from "./types";
+import type { LoadState, MessagePendingAction, ReaderMode } from "./types";
 
 export function MailboxShell({
   accounts,
-  draft,
   folders,
   foldersState,
   isSearching,
   messageState,
   messages,
   messagesState,
-  onCompose,
-  onDraftChange,
+  onDeleteMessage,
+  onMoveMessageToInbox,
+  onMoveMessageToTrash,
   onOpenMessage,
   onRefresh,
   onSelectAccount,
   onSelectFolder,
-  onSend,
+  pendingMessageAction,
   readerMode,
   searchQuery,
-  selectedAccount,
   selectedAccountId,
   selectedFolder,
   selectedFolderPath,
-  sendState,
   setSearchQuery,
+  shouldShowMoveToInbox,
+  shouldShowMoveToTrash,
 }: {
   accounts: MailAccount[];
-  draft: ComposeDraftState;
   folders: MailFolder[];
   foldersState: LoadState<MailFolder[]>;
   isSearching: boolean;
   messageState: LoadState<MailMessageDetail | undefined>;
   messages: MailMessageSummary[];
   messagesState: LoadState<MailMessageSummary[]>;
-  onCompose: () => void;
-  onDraftChange: (draft: ComposeDraftState) => void;
+  onDeleteMessage: (messageId: string) => void;
+  onMoveMessageToInbox: (messageId: string) => void;
+  onMoveMessageToTrash: (messageId: string) => void;
   onOpenMessage: (messageId: string) => void;
   onRefresh: () => void;
   onSelectAccount: (accountId: string) => void;
   onSelectFolder: (folderPath: string) => void;
-  onSend: () => void;
+  pendingMessageAction?: MessagePendingAction;
   readerMode: ReaderMode;
   searchQuery: string;
-  selectedAccount?: MailAccount;
   selectedAccountId?: string;
   selectedFolder?: MailFolder;
   selectedFolderPath?: string;
-  sendState: SendState;
   setSearchQuery: (value: string) => void;
+  shouldShowMoveToInbox: (message: MailMessageSummary) => boolean;
+  shouldShowMoveToTrash: (message: MailMessageSummary) => boolean;
 }) {
   const { t } = useTranslation();
 
   return (
     <section
       aria-label={t("mailbox.title")}
-      className="grid h-full min-h-0 overflow-hidden bg-background md:grid-cols-[260px_380px] xl:grid-cols-[260px_380px_minmax(0,1fr)]"
+      className="grid h-full min-h-0 overflow-hidden bg-background md:grid-cols-[260px_380px] lg:grid-cols-[240px_340px_minmax(0,1fr)] xl:grid-cols-[260px_380px_minmax(0,1fr)]"
     >
       <MailboxSidebar
         accounts={accounts}
         folders={folders}
         foldersState={foldersState}
-        onCompose={onCompose}
         onSelectAccount={onSelectAccount}
         onSelectFolder={onSelectFolder}
         selectedAccountId={selectedAccountId}
@@ -86,24 +80,21 @@ export function MailboxShell({
         isSearching={isSearching}
         messages={messages}
         messagesState={messagesState}
+        onDeleteMessage={onDeleteMessage}
+        onMoveMessageToInbox={onMoveMessageToInbox}
+        onMoveMessageToTrash={onMoveMessageToTrash}
         onOpenMessage={onOpenMessage}
         onRefresh={onRefresh}
+        pendingMessageAction={pendingMessageAction}
         searchQuery={searchQuery}
         selectedMessageId={
           readerMode.type === "message" ? readerMode.messageId : undefined
         }
         setSearchQuery={setSearchQuery}
+        shouldShowMoveToInbox={shouldShowMoveToInbox}
+        shouldShowMoveToTrash={shouldShowMoveToTrash}
       />
-      <ReaderPanel
-        account={selectedAccount}
-        draft={draft}
-        messageState={messageState}
-        mode={readerMode}
-        onDraftChange={onDraftChange}
-        onOpenCompose={onCompose}
-        onSend={onSend}
-        sendState={sendState}
-      />
+      <ReaderPanel messageState={messageState} />
     </section>
   );
 }

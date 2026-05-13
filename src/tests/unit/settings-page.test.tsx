@@ -1,19 +1,12 @@
 import { RouterContextProvider } from "@tanstack/react-router";
-import {
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import i18n from "i18next";
 import { vi } from "vitest";
 import {
   deleteMailAccount,
+  importHotmailAccounts,
   listMailAccounts,
-  saveMailAccount,
-  testMailAccountConnection,
 } from "@/actions/mail";
 import { SettingsPage } from "@/features/settings/ui/settings-page";
 import "@/localization/i18n";
@@ -21,44 +14,30 @@ import { router } from "@/utils/routes";
 
 vi.mock("@/actions/mail", () => ({
   deleteMailAccount: vi.fn(),
+  importHotmailAccounts: vi.fn(),
   listMailAccounts: vi.fn(),
-  saveMailAccount: vi.fn(),
-  testMailAccountConnection: vi.fn(),
 }));
 
 const account = {
   displayName: "Work",
   emailAddress: "work@example.com",
-  hasImapPassword: true,
-  hasSmtpPassword: true,
+  hasOAuthRefreshCredential: true,
+  hasPasswordCredential: true,
   id: "account-1",
   imap: {
-    host: "imap.example.com",
+    host: "outlook.office365.com",
     port: 993,
     secure: true,
     username: "work@example.com",
   },
-  smtp: {
-    host: "smtp.example.com",
-    port: 465,
-    secure: true,
-    username: "work@example.com",
-  },
+  incomingAuth: "xoauth2" as const,
+  provider: "hotmail" as const,
 };
-
-const JSON_PARSE_ERROR_PATTERN = /Expected|Unexpected/;
-const INVALID_EMAIL_PATTERN = /Invalid email address/;
-const FORM_SCHEMA_ERROR_PATTERN = /Invalid|Too small/;
-const PERSISTENT_CONNECTED_PATTERN = /已连接|connected/i;
 
 beforeEach(async () => {
   localStorage.clear();
   vi.mocked(listMailAccounts).mockResolvedValue([account]);
-  vi.mocked(saveMailAccount).mockResolvedValue(account);
-  vi.mocked(testMailAccountConnection).mockResolvedValue({
-    imap: { status: "connected" },
-    smtp: { status: "connected" },
-  });
+  vi.mocked(importHotmailAccounts).mockResolvedValue([account]);
   vi.mocked(deleteMailAccount).mockResolvedValue({ deleted: true });
   await i18n.changeLanguage("zh-CN");
   await router.navigate({ replace: true, to: "/settings" });
@@ -77,7 +56,7 @@ async function openMailAccounts(user: ReturnType<typeof userEvent.setup>) {
   await user.click(within(sidebar).getByRole("button", { name: "邮箱账号" }));
 }
 
-test("renders the mail account settings shell with a return link", async () => {
+test("renders the mail account settings shell with receiving protocol copy", async () => {
   renderSettingsPage();
 
   expect(
@@ -92,28 +71,7 @@ test("renders the mail account settings shell with a return link", async () => {
     "/"
   );
   expect(await screen.findByText("1 个账号")).toBeInTheDocument();
-  expect(screen.getByText("IMAP + SMTP")).toBeInTheDocument();
-});
-
-test("switches settings sidebar entries as clickable pages", async () => {
-  const user = userEvent.setup();
-
-  renderSettingsPage();
-  await screen.findByText("1 个账号");
-
-  expect(
-    screen.getByRole("heading", { level: 1, name: "常规" })
-  ).toBeInTheDocument();
-  expect(screen.getByText("邮件协议")).toBeInTheDocument();
-
-  await openMailAccounts(user);
-
-  expect(screen.getByRole("main", { name: "邮箱账号" })).toBeInTheDocument();
-  expect(screen.getByDisplayValue("imap.example.com")).toBeInTheDocument();
-  expect(screen.getByText("Work").closest("button")).toHaveAttribute(
-    "aria-current",
-    "true"
-  );
+  expect(screen.getByText("IMAP 收信")).toBeInTheDocument();
 });
 
 test("keeps settings chrome draggable without putting return action beside traffic lights", async () => {
@@ -135,227 +93,53 @@ test("keeps settings chrome draggable without putting return action beside traff
   expect(mainTitle.closest(".draglayer")).toBeInTheDocument();
 });
 
-test("saves a new IMAP and SMTP account from the form", async () => {
+test("imports Hotmail accounts from configurable delimited text", async () => {
   const user = userEvent.setup();
-  vi.mocked(listMailAccounts).mockResolvedValue([]);
+  vi.mocked(listMailAccounts).mockResolvedValueOnce([]);
 
   renderSettingsPage();
   await openMailAccounts(user);
 
-  expect(
-    screen.getByText("在一个工作台里填写身份、IMAP 收信和 SMTP 发信配置。")
-  ).toBeInTheDocument();
-  await user.type(screen.getByLabelText("显示名称"), "Work");
-  await user.type(screen.getByLabelText("邮箱地址"), "work@example.com");
-  const hosts = screen.getAllByLabelText("服务器");
-  const usernames = screen.getAllByLabelText("用户名");
-  const passwords = screen.getAllByLabelText("密码 / App password");
+  expect(screen.getByText("Hotmail 文本导入")).toBeInTheDocument();
+  expect(screen.queryByLabelText("显示名称")).not.toBeInTheDocument();
 
-  await user.type(hosts[0], "imap.example.com");
-  await user.type(usernames[0], "work@example.com");
-  await user.type(passwords[0], "imap-secret");
-  await user.type(hosts[1], "smtp.example.com");
-  await user.type(usernames[1], "work@example.com");
-  await user.type(passwords[1], "smtp-secret");
-  await user.click(screen.getByRole("button", { name: "保存账号" }));
+  await user.clear(screen.getByLabelText("分隔符"));
+  await user.type(screen.getByLabelText("分隔符"), "----");
+  await user.type(
+    screen.getByLabelText("账号文本"),
+    "work@hotmail.com----mail-password----client-id----refresh-token"
+  );
+  await user.click(screen.getByRole("button", { name: "导入账号" }));
 
   await waitFor(() => {
-    expect(saveMailAccount).toHaveBeenCalledWith({
-      displayName: "Work",
-      emailAddress: "work@example.com",
-      id: undefined,
-      imap: {
-        host: "imap.example.com",
-        password: "imap-secret",
-        port: 993,
-        secure: true,
-        username: "work@example.com",
-      },
-      smtp: {
-        host: "smtp.example.com",
-        password: "smtp-secret",
-        port: 465,
-        secure: true,
-        username: "work@example.com",
-      },
+    expect(importHotmailAccounts).toHaveBeenCalledWith({
+      delimiter: "----",
+      text: "work@hotmail.com----mail-password----client-id----refresh-token",
     });
   });
-});
-
-test("keeps JSON editing behind the advanced account configuration entry", async () => {
-  const user = userEvent.setup();
-  vi.mocked(listMailAccounts).mockResolvedValue([]);
-
-  renderSettingsPage();
-  await openMailAccounts(user);
-
-  expect(
-    screen.queryByRole("button", { name: "JSON" })
-  ).not.toBeInTheDocument();
-
-  await user.click(
-    await screen.findByRole("button", { name: "高级 JSON 配置" })
+  expect(await screen.findByRole("status")).toHaveTextContent(
+    "已导入 1 个账号。"
   );
-  await user.click(screen.getByRole("button", { name: "返回表单" }));
-
-  expect(screen.getByLabelText("显示名称")).toBeInTheDocument();
-  expect(screen.queryByText(INVALID_EMAIL_PATTERN)).not.toBeInTheDocument();
 });
 
-test("saves a new IMAP and SMTP account from strict JSON mode", async () => {
+test("keeps sanitized import errors visible instead of saving fake account data", async () => {
   const user = userEvent.setup();
-  vi.mocked(listMailAccounts).mockResolvedValue([]);
-
-  renderSettingsPage();
-  await openMailAccounts(user);
-
-  await user.click(
-    await screen.findByRole("button", { name: "高级 JSON 配置" })
+  vi.mocked(importHotmailAccounts).mockRejectedValue(
+    new Error("Line 2: OAuth token exchange failed: invalid_grant")
   );
-  fireEvent.change(screen.getByLabelText("JSON"), {
-    target: {
-      value: JSON.stringify(
-        {
-          displayName: "JSON Work",
-          emailAddress: "json@example.com",
-          imap: {
-            host: "imap.example.com",
-            password: "imap-secret",
-            port: 993,
-            secure: true,
-            username: "json@example.com",
-          },
-          smtp: {
-            host: "smtp.example.com",
-            password: "smtp-secret",
-            port: 465,
-            secure: true,
-            username: "json@example.com",
-          },
-        },
-        null,
-        2
-      ),
-    },
-  });
-  await user.click(screen.getByRole("button", { name: "保存账号" }));
-
-  await waitFor(() => {
-    expect(saveMailAccount).toHaveBeenCalledWith({
-      displayName: "JSON Work",
-      emailAddress: "json@example.com",
-      imap: {
-        host: "imap.example.com",
-        password: "imap-secret",
-        port: 993,
-        secure: true,
-        username: "json@example.com",
-      },
-      smtp: {
-        host: "smtp.example.com",
-        password: "smtp-secret",
-        port: 465,
-        secure: true,
-        username: "json@example.com",
-      },
-    });
-  });
-});
-
-test("keeps invalid JSON visible instead of saving a fake account", async () => {
-  const user = userEvent.setup();
-  vi.mocked(saveMailAccount).mockClear();
 
   renderSettingsPage();
   await openMailAccounts(user);
 
-  await user.click(
-    await screen.findByRole("button", { name: "高级 JSON 配置" })
+  await user.type(
+    screen.getByLabelText("账号文本"),
+    "bad@hotmail.com----password----client-id----refresh-token"
   );
-  fireEvent.change(screen.getByLabelText("JSON"), {
-    target: { value: "{not-json" },
-  });
-  await user.click(screen.getByRole("button", { name: "保存账号" }));
-
-  expect(await screen.findByText(JSON_PARSE_ERROR_PATTERN)).toBeInTheDocument();
-  expect(saveMailAccount).not.toHaveBeenCalled();
-});
-
-test("tests the current account connection without exposing saved passwords", async () => {
-  const user = userEvent.setup();
-
-  renderSettingsPage();
-  await openMailAccounts(user);
-
-  await screen.findByDisplayValue("imap.example.com");
-  await user.click(screen.getByRole("button", { name: "测试连接" }));
-
-  await waitFor(() => {
-    expect(testMailAccountConnection).toHaveBeenCalledWith({
-      displayName: "Work",
-      emailAddress: "work@example.com",
-      id: "account-1",
-      imap: {
-        host: "imap.example.com",
-        password: undefined,
-        port: 993,
-        secure: true,
-        username: "work@example.com",
-      },
-      smtp: {
-        host: "smtp.example.com",
-        password: undefined,
-        port: 465,
-        secure: true,
-        username: "work@example.com",
-      },
-    });
-  });
-});
-
-test("surfaces form schema errors without saving fake account data", async () => {
-  const user = userEvent.setup();
-  vi.mocked(listMailAccounts).mockResolvedValue([]);
-  vi.mocked(saveMailAccount).mockClear();
-
-  renderSettingsPage();
-  await openMailAccounts(user);
-
-  await user.type(screen.getByLabelText("显示名称"), "Work");
-  await user.type(screen.getByLabelText("邮箱地址"), "work@example.com");
-  await user.click(screen.getByRole("button", { name: "保存账号" }));
+  await user.click(screen.getByRole("button", { name: "导入账号" }));
 
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    FORM_SCHEMA_ERROR_PATTERN
+    "Line 2: OAuth token exchange failed: invalid_grant"
   );
-  expect(saveMailAccount).not.toHaveBeenCalled();
-});
-
-test("does not show a fake persistent connection state in the account list", async () => {
-  const user = userEvent.setup();
-  const { container } = renderSettingsPage();
-
-  await openMailAccounts(user);
-  await screen.findByDisplayValue("imap.example.com");
-
-  expect(
-    screen.queryByText(PERSISTENT_CONNECTED_PATTERN)
-  ).not.toBeInTheDocument();
-  expect(container.querySelector(".bg-success")).not.toBeInTheDocument();
-});
-
-test("does not infer server hosts from the email address", async () => {
-  const user = userEvent.setup();
-  vi.mocked(listMailAccounts).mockResolvedValue([]);
-
-  renderSettingsPage();
-  await openMailAccounts(user);
-
-  await user.type(screen.getByLabelText("邮箱地址"), "work@example.com");
-
-  const hosts = screen.getAllByLabelText("服务器");
-  expect(hosts[0]).toHaveValue("");
-  expect(hosts[1]).toHaveValue("");
 });
 
 test("keeps account actions in a sticky explicit action bar", async () => {
@@ -363,16 +147,13 @@ test("keeps account actions in a sticky explicit action bar", async () => {
   const { container } = renderSettingsPage();
 
   await openMailAccounts(user);
-  await screen.findByDisplayValue("imap.example.com");
+  await screen.findByText("work@example.com");
 
   const actionBar = container.querySelector("[data-account-action-bar]");
 
   expect(actionBar).toHaveClass("sticky");
   expect(
-    within(actionBar as HTMLElement).getByRole("button", { name: "测试连接" })
-  ).toBeInTheDocument();
-  expect(
-    within(actionBar as HTMLElement).getByRole("button", { name: "保存账号" })
+    within(actionBar as HTMLElement).getByRole("button", { name: "导入账号" })
   ).toBeInTheDocument();
   expect(
     within(actionBar as HTMLElement).getByRole("button", { name: "删除账号" })
@@ -384,7 +165,7 @@ test("sizes the account workspace from the available settings pane", async () =>
   const { container } = renderSettingsPage();
 
   await openMailAccounts(user);
-  await screen.findByDisplayValue("imap.example.com");
+  await screen.findByText("work@example.com");
 
   const main = screen.getByRole("main", { name: "邮箱账号" });
   const workspace = container.querySelector("[data-account-workspace]");
@@ -400,7 +181,7 @@ test("deletes the selected account from the sticky action bar", async () => {
   const { container } = renderSettingsPage();
 
   await openMailAccounts(user);
-  await screen.findByDisplayValue("imap.example.com");
+  await screen.findByText("work@example.com");
 
   const actionBar = container.querySelector("[data-account-action-bar]");
   await user.click(

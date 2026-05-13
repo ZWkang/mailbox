@@ -1,79 +1,136 @@
-import { Edit3, Paperclip } from "lucide-react";
+import { AlertTriangle, Check, Download, File, Paperclip } from "lucide-react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { downloadMailAttachment } from "@/actions/mail";
 import { Button } from "@/components/ui/button";
-import type { MailAccount, MailMessageDetail } from "@/ipc/mail/schemas";
-import { ComposePanel } from "./compose-panel";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import type { MailMessageDetail } from "@/ipc/mail/schemas";
 import { PanelStatus } from "./panel-status";
-import type {
-  ComposeDraftState,
-  LoadState,
-  ReaderMode,
-  SendState,
-} from "./types";
+import type { LoadState } from "./types";
 import { formatAddressList } from "./utils";
 
+type ReadMode = "source" | "text";
+
+type AttachmentDownloadState =
+  | { status: "idle" }
+  | { status: "saving" }
+  | { status: "saved" }
+  | { error: string; status: "error" };
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) {
+    return `${bytes} B`;
+  }
+
+  const units = ["KB", "MB", "GB"];
+  let value = bytes / 1024;
+  let unitIndex = 0;
+
+  while (value >= 1024 && unitIndex < units.length - 1) {
+    value /= 1024;
+    unitIndex += 1;
+  }
+
+  return `${value >= 10 ? value.toFixed(0) : value.toFixed(1)} ${
+    units[unitIndex]
+  }`;
+}
+
+function getErrorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function AttachmentDownloadIcon({ state }: { state: AttachmentDownloadState }) {
+  if (state.status === "saved") {
+    return <Check className="size-3.5 text-success" />;
+  }
+
+  if (state.status === "saving") {
+    return <Paperclip className="size-3.5 animate-pulse" />;
+  }
+
+  return <Download className="size-3.5" />;
+}
+
 export function ReaderPanel({
-  account,
-  draft,
   messageState,
-  mode,
-  onDraftChange,
-  onOpenCompose,
-  onSend,
-  sendState,
 }: {
-  account?: MailAccount;
-  draft: ComposeDraftState;
   messageState: LoadState<MailMessageDetail | undefined>;
-  mode: ReaderMode;
-  onDraftChange: (draft: ComposeDraftState) => void;
-  onOpenCompose: () => void;
-  onSend: () => void;
-  sendState: SendState;
 }) {
   return (
-    <section className="hidden min-h-0 bg-card xl:flex xl:flex-col">
-      {mode.type === "compose" ? (
-        <ComposePanel
-          account={account}
-          draft={draft}
-          onDraftChange={onDraftChange}
-          onSend={onSend}
-          sendState={sendState}
-        />
-      ) : (
-        <MessageReader
-          messageState={messageState}
-          onOpenCompose={onOpenCompose}
-        />
-      )}
+    <section className="hidden min-h-0 bg-card lg:flex lg:flex-col">
+      <MessageReader messageState={messageState} />
     </section>
   );
 }
 
 function MessageReader({
   messageState,
-  onOpenCompose,
 }: {
   messageState: LoadState<MailMessageDetail | undefined>;
-  onOpenCompose: () => void;
 }) {
   const { t } = useTranslation();
+  const message =
+    messageState.status === "success" ? messageState.data : undefined;
 
   if (messageState.status === "loading") {
-    return <PanelStatus label={t("mailbox.loadingMessage")} />;
+    return <PanelStatus centered label={t("mailbox.loadingMessage")} loading />;
   }
 
   if (messageState.status === "error") {
     return <PanelStatus destructive label={messageState.error} />;
   }
 
-  const message =
-    messageState.status === "success" ? messageState.data : undefined;
-
   if (!message) {
     return <PanelStatus label={t("mailbox.emptyReader")} />;
   }
+
+  return <MessageReaderContent key={message.id} message={message} />;
+}
+
+function MessageReaderContent({ message }: { message: MailMessageDetail }) {
+  const { t } = useTranslation();
+  const hasHtmlBody = Boolean(message.bodyHtml);
+  const readModeSwitchId = useId();
+  const [readMode, setReadMode] = useState<ReadMode>(() =>
+    hasHtmlBody ? "source" : "text"
+  );
+  const [downloadStates, setDownloadStates] = useState<
+    Record<string, AttachmentDownloadState>
+  >({});
+  const selectedReadMode = hasHtmlBody ? readMode : "text";
+  const visibleAttachments = message.attachments.filter(
+    (attachment) => !attachment.related
+  );
+
+  const handleAttachmentDownload = async (attachmentId: string) => {
+    setDownloadStates((current) => ({
+      ...current,
+      [attachmentId]: { status: "saving" },
+    }));
+
+    try {
+      const result = await downloadMailAttachment({
+        attachmentId,
+        messageId: message.id,
+      });
+
+      setDownloadStates((current) => ({
+        ...current,
+        [attachmentId]:
+          result.status === "saved" ? { status: "saved" } : { status: "idle" },
+      }));
+    } catch (error) {
+      setDownloadStates((current) => ({
+        ...current,
+        [attachmentId]: {
+          error: getErrorMessage(error),
+          status: "error",
+        },
+      }));
+    }
+  };
 
   return (
     <article className="flex min-h-0 flex-1 flex-col">
@@ -87,10 +144,37 @@ function MessageReader({
               {message.subject}
             </h2>
           </div>
-          <Button className="gap-2" onClick={onOpenCompose} size="sm">
-            <Edit3 className="size-4" />
-            {t("mailbox.compose")}
-          </Button>
+          {hasHtmlBody && (
+            <div className="flex min-h-10 shrink-0 items-center gap-2 rounded-md border bg-background px-2 text-xs">
+              <span
+                className={
+                  selectedReadMode === "text"
+                    ? "font-medium text-foreground"
+                    : "text-muted-foreground"
+                }
+              >
+                {t("mailbox.readerModes.text")}
+              </span>
+              <Switch
+                aria-label={t("mailbox.readerModes.switchToSource")}
+                checked={selectedReadMode === "source"}
+                id={readModeSwitchId}
+                onCheckedChange={(checked) => {
+                  setReadMode(checked ? "source" : "text");
+                }}
+              />
+              <Label
+                className={
+                  selectedReadMode === "source"
+                    ? "font-medium text-foreground"
+                    : "text-muted-foreground"
+                }
+                htmlFor={readModeSwitchId}
+              >
+                {t("mailbox.readerModes.source")}
+              </Label>
+            </div>
+          )}
         </div>
       </div>
       <dl className="grid grid-cols-[5rem_minmax(0,1fr)] gap-x-3 gap-y-1 border-b px-5 py-3 text-xs">
@@ -102,25 +186,50 @@ function MessageReader({
         <dd>{message.date ? new Date(message.date).toLocaleString() : ""}</dd>
       </dl>
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-        <p className="whitespace-pre-wrap text-pretty text-sm leading-6">
-          {message.bodyText}
-        </p>
-        {message.attachments.length > 0 && (
+        {selectedReadMode === "source" && message.bodyHtml ? (
+          <iframe
+            className="h-full min-h-[32rem] w-full rounded-md border bg-background"
+            referrerPolicy="no-referrer"
+            sandbox="allow-popups allow-popups-to-escape-sandbox"
+            srcDoc={message.bodyHtml}
+            title={t("mailbox.readerModes.sourceBody")}
+          />
+        ) : (
+          <p className="whitespace-pre-wrap text-pretty text-sm leading-6">
+            {message.bodyText}
+          </p>
+        )}
+        {visibleAttachments.length > 0 && (
           <div className="mt-5">
             <h3 className="font-medium text-xs">{t("mailbox.attachments")}</h3>
             <div className="mt-2 grid gap-2">
-              {message.attachments.map((attachment) => (
+              {visibleAttachments.map((attachment) => (
                 <div
-                  className="flex items-center gap-2 rounded-md bg-muted px-3 py-2 text-xs"
+                  className="flex min-h-10 items-center gap-2 rounded-md bg-muted px-3 py-2 text-xs"
                   key={attachment.id}
                 >
-                  <Paperclip className="size-3.5 text-muted-foreground" />
-                  <span className="min-w-0 flex-1 truncate">
-                    {attachment.name ?? t("mailbox.unnamedAttachment")}
-                  </span>
-                  <span className="text-muted-foreground tabular-nums">
-                    {attachment.size}
-                  </span>
+                  <File className="size-3.5 shrink-0 text-muted-foreground" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-medium">
+                      {attachment.name ?? t("mailbox.unnamedAttachment")}
+                    </p>
+                    <p className="truncate text-muted-foreground">
+                      {attachment.contentType ?? t("mailbox.attachmentFile")} ·{" "}
+                      <span className="tabular-nums">
+                        {formatFileSize(attachment.size)}
+                      </span>
+                    </p>
+                    {downloadStates[attachment.id]?.status === "error" && (
+                      <p className="mt-1 flex items-center gap-1 text-destructive">
+                        <AlertTriangle className="size-3" />
+                        {downloadStates[attachment.id].error}
+                      </p>
+                    )}
+                  </div>
+                  <AttachmentDownloadButton
+                    onDownload={() => handleAttachmentDownload(attachment.id)}
+                    state={downloadStates[attachment.id] ?? { status: "idle" }}
+                  />
                 </div>
               ))}
             </div>
@@ -128,5 +237,29 @@ function MessageReader({
         )}
       </div>
     </article>
+  );
+}
+
+function AttachmentDownloadButton({
+  onDownload,
+  state,
+}: {
+  onDownload: () => void;
+  state: AttachmentDownloadState;
+}) {
+  const { t } = useTranslation();
+
+  return (
+    <Button
+      aria-label={t("mailbox.downloadAttachment")}
+      disabled={state.status === "saving"}
+      onClick={onDownload}
+      size="icon"
+      title={t("mailbox.downloadAttachment")}
+      type="button"
+      variant="ghost"
+    >
+      <AttachmentDownloadIcon state={state} />
+    </Button>
   );
 }

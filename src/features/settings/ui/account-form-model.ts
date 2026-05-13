@@ -53,6 +53,8 @@ export function getErrorMessage(error: unknown): string {
 }
 
 export function toDraft(account: MailAccount): AccountFormDraft {
+  const smtp = account.smtp ?? EMPTY_DRAFT.smtp;
+
   return {
     displayName: account.displayName,
     emailAddress: account.emailAddress,
@@ -65,11 +67,11 @@ export function toDraft(account: MailAccount): AccountFormDraft {
       username: account.imap.username,
     },
     smtp: {
-      host: account.smtp.host,
+      host: smtp.host,
       password: "",
-      port: String(account.smtp.port),
-      secure: account.smtp.secure,
-      username: account.smtp.username,
+      port: String(smtp.port),
+      secure: smtp.secure,
+      username: smtp.username,
     },
   };
 }

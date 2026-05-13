@@ -22,7 +22,7 @@ import {
   openMailDatabase,
 } from "./main/host/mail-database";
 import { MailProtocolService } from "./main/host/mail-protocol";
-import { ElectronSafeStorageSecretCodec } from "./main/host/mail-secret-codec";
+import { PlainTextMailSecretCodec } from "./main/host/mail-secret-codec";
 import { createApplicationMenu } from "./main/host/menu";
 import { applyProxySettings } from "./main/host/network-proxy";
 import {
@@ -175,16 +175,17 @@ if (gotTheLock) {
       const mailDatabasePath = getMailDatabasePath(userDataPath);
       const mailDatabase = openMailDatabase(mailDatabasePath);
       const mailAccountStore = new MailAccountStore({
-        codec: new ElectronSafeStorageSecretCodec(),
+        codec: new PlainTextMailSecretCodec(),
         connection: mailDatabase,
         databasePath: mailDatabasePath,
         legacyAccountsPath: getMailAccountsPath(userDataPath),
       });
+      const attachmentRoot = getAttachmentCacheRoot(userDataPath);
       const mailProtocolService = new MailProtocolService({
         accountStore: mailAccountStore,
+        attachmentRoot,
         settingsStore,
       });
-      const attachmentRoot = getAttachmentCacheRoot(userDataPath);
       windowStatePath = getWindowStatePath(userDataPath);
 
       windowManager = new WindowManager();

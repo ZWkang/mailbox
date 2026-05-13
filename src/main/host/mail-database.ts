@@ -126,6 +126,31 @@ CREATE VIRTUAL TABLE IF NOT EXISTS mail_search_fts USING fts5(
 );
 `,
   },
+  {
+    id: 2,
+    sql: `
+ALTER TABLE mail_accounts ADD COLUMN provider TEXT NOT NULL DEFAULT 'custom';
+ALTER TABLE mail_accounts ADD COLUMN incoming_auth TEXT NOT NULL DEFAULT 'password';
+
+CREATE TABLE IF NOT EXISTS mail_account_oauth_credentials (
+  account_id TEXT PRIMARY KEY REFERENCES mail_accounts(id) ON DELETE CASCADE,
+  encrypted_client_id TEXT NOT NULL,
+  encrypted_refresh_token TEXT NOT NULL
+);
+`,
+  },
+  {
+    id: 3,
+    sql: `
+ALTER TABLE mail_message_bodies ADD COLUMN body_html TEXT;
+`,
+  },
+  {
+    id: 4,
+    sql: `
+DELETE FROM mail_sync_states;
+`,
+  },
 ];
 
 export function getMailDatabasePath(userDataPath: string): string {

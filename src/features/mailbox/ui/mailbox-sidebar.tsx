@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { Edit3, Inbox, Settings as SettingsIcon } from "lucide-react";
+import { Inbox, Settings as SettingsIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import LangToggle from "@/components/lang-toggle";
@@ -14,7 +14,6 @@ export function MailboxSidebar({
   accounts,
   folders,
   foldersState,
-  onCompose,
   onSelectAccount,
   onSelectFolder,
   selectedAccountId,
@@ -23,7 +22,6 @@ export function MailboxSidebar({
   accounts: MailAccount[];
   folders: MailFolder[];
   foldersState: LoadState<MailFolder[]>;
-  onCompose: () => void;
   onSelectAccount: (accountId: string) => void;
   onSelectFolder: (folderPath: string) => void;
   selectedAccountId?: string;
@@ -45,10 +43,6 @@ export function MailboxSidebar({
         </div>
       </div>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 py-3">
-        <Button className="mb-3 w-full justify-start gap-2" onClick={onCompose}>
-          <Edit3 className="size-4" />
-          {t("mailbox.compose")}
-        </Button>
         <SidebarSection title={t("mailbox.sections.accounts")}>
           {accounts.map((account) => (
             <button
@@ -174,9 +168,9 @@ function FolderButton({
     >
       <Inbox className="size-3.5 shrink-0 text-muted-foreground" />
       <span className="min-w-0 flex-1 truncate">{label}</span>
-      {folder.unreadCount > 0 && (
-        <span className="text-muted-foreground tabular-nums">
-          {folder.unreadCount}
+      {folder.totalCount > 0 && (
+        <span aria-hidden="true" className="text-muted-foreground tabular-nums">
+          {folder.totalCount}
         </span>
       )}
     </button>

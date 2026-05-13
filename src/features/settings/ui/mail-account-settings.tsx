@@ -1,45 +1,31 @@
-import type { UseFormReturn } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import type { MailAccount } from "@/ipc/mail/schemas";
 import { AccountForm } from "./account-form";
 import { AccountList } from "./account-list";
-import type {
-  AccountFormDraft,
-  AccountFormMode,
-  AccountState,
-  FeedbackState,
-} from "./types";
+import type { AccountImportDraft, AccountState, FeedbackState } from "./types";
 
 export function MailAccountSettings({
   accounts,
   accountState,
-  draft,
   feedback,
-  form,
-  formMode,
-  jsonText,
+  importDraft,
   onCreate,
   onDelete,
-  onJsonTextChange,
-  onModeChange,
+  onImport,
+  onImportDraftChange,
   onSelect,
-  onSubmit,
-  onTest,
+  selectedAccountId,
 }: {
   accounts: MailAccount[];
   accountState: AccountState;
-  draft: AccountFormDraft;
   feedback: FeedbackState;
-  form: UseFormReturn<AccountFormDraft>;
-  formMode: AccountFormMode;
-  jsonText: string;
+  importDraft: AccountImportDraft;
   onCreate: () => void;
   onDelete: () => void;
-  onJsonTextChange: (value: string) => void;
-  onModeChange: (mode: AccountFormMode) => void;
+  onImport: () => void;
+  onImportDraftChange: (draft: AccountImportDraft) => void;
   onSelect: (account: MailAccount) => void;
-  onSubmit: (draft?: AccountFormDraft) => void;
-  onTest: (draft?: AccountFormDraft) => void;
+  selectedAccountId?: string;
 }) {
   const { t } = useTranslation();
 
@@ -65,19 +51,15 @@ export function MailAccountSettings({
           accounts={accounts}
           onCreate={onCreate}
           onSelect={onSelect}
-          selectedAccountId={draft.id}
+          selectedAccountId={selectedAccountId}
         />
         <AccountForm
-          draft={draft}
           feedback={feedback}
-          form={form}
-          formMode={formMode}
-          jsonText={jsonText}
+          importDraft={importDraft}
           onDelete={onDelete}
-          onJsonTextChange={onJsonTextChange}
-          onModeChange={onModeChange}
-          onSubmit={onSubmit}
-          onTest={onTest}
+          onImport={onImport}
+          onImportDraftChange={onImportDraftChange}
+          selectedAccountId={selectedAccountId}
         />
       </div>
     </div>

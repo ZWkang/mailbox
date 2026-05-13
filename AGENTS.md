@@ -20,8 +20,8 @@
 
 ## 项目硬约束
 
-- 这个项目的产品方向是桌面邮箱客户端；后续功能、命名、信息架构和 UI 密度都应围绕邮件阅读、收件箱管理、搜索、撰写、账户/同步等邮箱工作流判断。
-- 邮件协议默认且仅按 IMAP + SMTP 设计：IMAP 负责收信、文件夹/标签、同步和邮件读取；SMTP 负责发信。不要在没有用户明确要求时引入 Exchange/EWS、Gmail API、Graph API 或自定义后端邮件协议假设。
+- 这个项目的产品方向是桌面邮箱客户端；当前阶段先做收信客户端，后续功能、命名、信息架构和 UI 密度都应优先围绕邮件阅读、收件箱管理、搜索、账户/同步等收信工作流判断。撰写/发信先作为后续设计空间，不要让发信配置阻塞收信账号录入。
+- 邮件协议当前按收信优先设计：IMAP 负责收信、文件夹/标签、同步和邮件读取；Hotmail/Outlook.com 等服务商可为 IMAP 引入 OAuth2/XOAUTH2 认证。SMTP/发信流程等用户重新设计后再纳入当前能力。不要在没有用户明确要求时引入 Exchange/EWS、Gmail API、Graph API 或自定义后端邮件协议假设。
 - 这是 Electron Forge + Vite + React 项目，包管理器以 Bun 为准；不要切换到 npm、pnpm 或 yarn。
 - 不要手改生成或缓存目录：`.vite/`、`out/`、`dist/`、`.tanstack/`、`node_modules/`、`coverage/`、`playwright-report/`。
 - `src/routeTree.gen.ts` 是 TanStack Router 生成文件，不要手改。
@@ -37,7 +37,7 @@
 - feature 之间不直接互相 import；需要共享时，下沉到 `components/shared`、`utils`、`types` 或明确的 shared action。
 - `components/ui` 只接受 props 和事件，不调用 IPC、router 或 feature 状态。
 - React 文件持续变大时要主动拆分：优先把业务能力收敛到 `src/features/<feature>`，再在 feature 的 `ui/` 内按复合组件拆出 Header、List、Row、Panel、Toolbar、Dialog 等有语义的子组件，避免单文件同时承载页面结构、状态编排、事件处理和大量 JSX。
-- 乐观 UI 只能用于有稳定 id、可快照、可回滚、失败可见的窄操作，例如已读/未读、星标、归档这类本地投影；账号登录、IMAP 同步、SMTP 发信、正文/附件落库和跨进程持久化必须以后端/主进程真实结果为准。
+- 乐观 UI 只能用于有稳定 id、可快照、可回滚、失败可见的窄操作，例如已读/未读、星标、归档这类本地投影；账号登录、IMAP 同步、正文/附件落库和跨进程持久化必须以后端/主进程真实结果为准。SMTP/发信在重新设计前不作为当前收信客户端的默认工作流。
 
 ## 开发命令
 

@@ -36,7 +36,7 @@ export function SettingsOverview({
           description={t("settings.general.protocolDescription")}
           icon={<Inbox className="size-4" />}
           title={t("settings.general.protocol")}
-          value="IMAP + SMTP"
+          value={t("settings.general.protocolValue")}
         />
         <SettingsRow
           description={t("settings.general.localStoreDescription")}

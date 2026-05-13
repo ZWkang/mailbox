@@ -12,6 +12,7 @@
 - `2026-05-03-runtime-observability.md`: 搭建主进程 runtime log、oRPC 读取/清空/导出和单元测试基线。
 - `2026-05-03-settings-entry.md`: 在邮箱左侧底栏增加设置入口，并新增空设置页基础分栏。
 - `2026-05-03-account-system-sqlite.md`: 将账号、邮件缓存和本地搜索收敛到 SQLite + Drizzle，并重构账号配置 UI。
+- `2026-05-04-hotmail-internal-server-error.md`: Hotmail 错误暴露诊断，以及文本批量导入收信账号实现。
 
 ## Archive
 

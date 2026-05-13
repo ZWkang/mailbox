@@ -4,6 +4,16 @@
 declare const MAIN_WINDOW_VITE_DEV_SERVER_URL: string;
 declare const MAIN_WINDOW_VITE_NAME: string;
 
+declare module "html-to-text" {
+  export function htmlToText(
+    html: string,
+    options?: {
+      selectors?: Array<{ format: "skip"; selector: string }>;
+      wordwrap?: false | number;
+    }
+  ): string;
+}
+
 interface Window {
   mailboxHost: {
     onHostEvent(
